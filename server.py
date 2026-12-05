@@ -222,7 +222,115 @@ async def verify_us_exit(session: ClientSession, proxy: str):
     except Exception as e:
         raise RuntimeError(f"防封拦截：无法验证美国代理出口 ({proxy})：{e}")
 
-async def call_anthropic_api(model: str, text: str) -> str:
+CLAUDE_TOOLS = [
+    {
+        "name": "run_powershell",
+        "description": "在本机 Windows 上执行 PowerShell 命令并返回标准输出与错误输出。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "要执行的 PowerShell 命令"},
+                "cwd": {"type": "string", "description": "可选工作目录路径"},
+            },
+            "required": ["command"],
+        },
+    },
+    {
+        "name": "read_file",
+        "description": "读取本机指定路径的文本文件内容。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "文件绝对路径"},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "write_file",
+        "description": "向本机指定路径写入文本内容（自动创建父目录）。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "文件绝对路径"},
+                "content": {"type": "string", "description": "要写入的文本内容"},
+            },
+            "required": ["path", "content"],
+        },
+    },
+    {
+        "name": "call_codex",
+        "description": "调用本机 OpenAI Codex CLI (codex exec) 执行编码、重构、调试或代码审查任务，并返回结果。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "交给 Codex 执行的明确任务指令"},
+                "model": {"type": "string", "description": "可选模型名，默认 gpt-6.2-sol"},
+                "cwd": {"type": "string", "description": "可选工作目录"},
+            },
+            "required": ["prompt"],
+        },
+    },
+]
+
+async def exec_claude_tool(name: str, args: dict) -> str:
+    try:
+        if name == "run_powershell":
+            cmd = str(args.get("command", ""))
+            cwd = args.get("cwd") or None
+            proc = await asyncio.create_subprocess_exec(
+                "powershell", "-NoProfile", "-Command", cmd,
+                cwd=cwd,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=60)
+            res = out.decode("utf-8", errors="replace").strip()
+            e = err.decode("utf-8", errors="replace").strip()
+            combined = f"exit={proc.returncode}\n{res}" + (f"\n[stderr]\n{e}" if e else "")
+            return combined[:8000]
+        if name == "read_file":
+            p = str(args.get("path", ""))
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                return f.read()[:12000]
+        if name == "write_file":
+            p = str(args.get("path", ""))
+            os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(str(args.get("content", "")))
+            return f"已成功写入文件: {p}"
+        if name == "call_codex":
+            import tempfile
+            prompt = str(args.get("prompt", ""))
+            model = str(args.get("model") or "gpt-6.2-sol")
+            cwd = args.get("cwd") or None
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as tf:
+                out_path = tf.name
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "cmd", "/c", "codex", "exec", "--skip-git-repo-check", "-m", model, "-o", out_path, "-",
+                    cwd=cwd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                out, err = await asyncio.wait_for(proc.communicate(input=prompt.encode("utf-8")), timeout=180)
+                reply = ""
+                if os.path.exists(out_path):
+                    with open(out_path, "r", encoding="utf-8", errors="replace") as f:
+                        reply = f.read().strip()
+                if not reply:
+                    reply = out.decode("utf-8", errors="replace").strip() or err.decode("utf-8", errors="replace").strip()
+                return (reply or f"Codex exited {proc.returncode}")[:12000]
+            finally:
+                if os.path.exists(out_path):
+                    os.remove(out_path)
+        return f"未知工具: {name}"
+    except Exception as e:
+        return f"工具执行失败 ({name}): {e}"
+
+async def call_anthropic_api(model: str, text: str, status_cb=None) -> str:
     api_key = get_claude_api_key()
     if not api_key:
         raise RuntimeError("未配置 ANTHROPIC_API_KEY 或 .claude_api_key")
@@ -236,20 +344,40 @@ async def call_anthropic_api(model: str, text: str) -> str:
         "content-type": "application/json",
         "user-agent": "anthropic-python/0.49.0",
     }
-    payload = {
-        "model": model,
-        "max_tokens": 4096,
-        "messages": [{"role": "user", "content": text}],
-    }
+    messages = [{"role": "user", "content": text}]
     async with ClientSession(trust_env=False) as session:
         await verify_us_exit(session, proxy)
-        async with session.post(url, headers=headers, json=payload, proxy=proxy, timeout=120) as resp:
-            raw = await resp.text()
-            if resp.status >= 400:
-                raise RuntimeError(f"Anthropic HTTP {resp.status}: {raw[:300]}")
-            data = json.loads(raw)
+        for _ in range(8):
+            payload = {
+                "model": model,
+                "max_tokens": 4096,
+                "system": "你运行在用户的 Windows 本机环境中，拥有 run_powershell、read_file、write_file 和 call_codex 工具。需要操作本机或委派 Codex 时请直接调用工具，再用简洁中文汇报结果。",
+                "tools": CLAUDE_TOOLS,
+                "messages": messages,
+            }
+            async with session.post(url, headers=headers, json=payload, proxy=proxy, timeout=120) as resp:
+                raw = await resp.text()
+                if resp.status >= 400:
+                    raise RuntimeError(f"Anthropic HTTP {resp.status}: {raw[:300]}")
+                data = json.loads(raw)
             blocks = data.get("content") or []
-            return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+            tool_uses = [b for b in blocks if b.get("type") == "tool_use"]
+            if not tool_uses:
+                return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+            messages.append({"role": "assistant", "content": blocks})
+            tool_results = []
+            for tu in tool_uses:
+                tname = tu.get("name", "")
+                if status_cb:
+                    await status_cb(f"Claude ({model}) 正在调用本机工具: {tname}…")
+                result_str = await exec_claude_tool(tname, tu.get("input") or {})
+                tool_results.append({
+                    "type": "tool_result",
+                    "tool_use_id": tu.get("id"),
+                    "content": result_str,
+                })
+            messages.append({"role": "user", "content": tool_results})
+        return "工具调用轮次已达上限，请继续追问。"
 
 async def run_local_cli(cmd: list[str]) -> str:
     proc = await asyncio.create_subprocess_exec(
@@ -286,9 +414,11 @@ async def handle_chat(request: web.Request):
     await resp.prepare(request)
 
     if agy_model.startswith("claude-"):
-        await resp.write((json.dumps({"status": f"Claude API ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        async def send_status(msg: str):
+            await resp.write((json.dumps({"status": msg}, ensure_ascii=False) + "\n").encode("utf-8"))
+        await send_status(f"Claude API ({agy_model}) 正在思考…")
         try:
-            reply = await call_anthropic_api(agy_model, text)
+            reply = await call_anthropic_api(agy_model, text, status_cb=send_status)
             append_extra_turn(cid, text, reply)
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
             await resp.write((json.dumps({"done": True, "status": f"由 Claude API ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
