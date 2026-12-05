@@ -350,7 +350,7 @@ async def call_anthropic_api(model: str, text: str, status_cb=None) -> str:
         for _ in range(8):
             payload = {
                 "model": model,
-                "max_tokens": 4096,
+                "max_tokens": 16384,
                 "system": "你运行在用户的 Windows 本机环境中，拥有 run_powershell、read_file、write_file 和 call_codex 工具。需要操作本机或委派 Codex 时请直接调用工具，再用简洁中文汇报结果。",
                 "tools": CLAUDE_TOOLS,
                 "messages": messages,
