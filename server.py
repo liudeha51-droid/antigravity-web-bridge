@@ -238,7 +238,28 @@ async def handle_chat(request: web.Request):
     if agy_model.startswith("gpt-"):
         await resp.write((json.dumps({"status": f"本机 Codex CLI ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
         try:
-            reply = await run_local_cli(["cmd", "/c", "codex", "exec", "-m", agy_model, text])
+            import tempfile
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as tf:
+                out_path = tf.name
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "cmd", "/c", "codex", "exec", "--skip-git-repo-check", "-m", agy_model, "-o", out_path, "-",
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout, stderr = await proc.communicate(input=text.encode("utf-8"))
+                reply = ""
+                if os.path.exists(out_path):
+                    with open(out_path, "r", encoding="utf-8", errors="replace") as f:
+                        reply = f.read().strip()
+                if not reply:
+                    reply = stdout.decode("utf-8", errors="replace").strip()
+                if not reply:
+                    raise RuntimeError(stderr.decode("utf-8", errors="replace").strip() or f"Codex exited {proc.returncode}")
+            finally:
+                if os.path.exists(out_path):
+                    os.remove(out_path)
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
             await resp.write((json.dumps({"done": True, "status": f"由本机 Codex CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
