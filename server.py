@@ -297,6 +297,20 @@ async def handle_chat(request: web.Request):
         await resp.write_eof()
         return resp
 
+    if agy_model.startswith("musework-"):
+        await resp.write((json.dumps({"status": "正在发送到本机 MuseWork 窗口…"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        try:
+            import musework_bridge
+            loop = asyncio.get_running_loop()
+            reply = await loop.run_in_executor(None, musework_bridge.send_to_musework, text)
+            append_extra_turn(cid, text, reply)
+            await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
+            await resp.write((json.dumps({"done": True, "status": "已通过桌面桥接发送到 MuseWork"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        except Exception as e:
+            await resp.write((json.dumps({"error": f"MuseWork 桥接失败: {e}"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        await resp.write_eof()
+        return resp
+
     if agy_model.startswith("gpt-"):
         agy_effort = (body.get("agy_effort") or "medium").strip()
         await resp.write((json.dumps({"status": f"本机 Codex CLI ({agy_model} · {agy_effort}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -421,6 +435,9 @@ def transform_index_html(html_text: str) -> str:
          '<option value="gpt-6.2-astra">Codex · GPT-6.2 Astra [★★★★☆]</option>'
          '<option value="gpt-6.1-terra">Codex · GPT-6.1 Terra [★★★★☆]</option>'
          '<option value="gpt-6-astra">Codex · GPT-6 Astra [★★★☆☆]</option>'
+         '</optgroup>'
+         '<optgroup label="MuseWork (桌面窗口桥接)">'
+         '<option value="musework-active">MuseWork · 当前窗口模型 [桌面桥接]</option>'
          '</optgroup>'
          '</select>'
          '<select id="agyEffortSel" class="agy-select agy-effort" title="思考强度">'
