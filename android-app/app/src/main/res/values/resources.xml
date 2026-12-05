@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Antigravity 深海工坊</string>
+    <string name="select_files">选择文件</string>
+    <string name="no_picker">未找到文件选择器</string>
+    <string name="no_handler">没有可打开此链接的应用</string>
+    <item type="mipmap" name="ic_launcher_round">@mipmap/ic_launcher</item>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+    </style>
+</resources>

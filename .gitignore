@@ -3,6 +3,8 @@
 .claude_proxy
 .local_history.json
 tunnel-config.yml
+android-app/.local/
+android-app/build/
 __pycache__/
 *.pyc
 *.log
