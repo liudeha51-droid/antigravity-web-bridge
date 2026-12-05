@@ -159,6 +159,7 @@ async def handle_new_chat(request: web.Request):
 async def run_local_cli(cmd: list[str]) -> str:
     proc = await asyncio.create_subprocess_exec(
         *cmd,
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -192,7 +193,7 @@ async def handle_chat(request: web.Request):
     if agy_model.startswith("claude-"):
         await resp.write((json.dumps({"status": f"本机 Claude CLI ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
         try:
-            reply = await run_local_cli(["cmd", "/c", "claude", "-p", text])
+            reply = await run_local_cli(["cmd", "/c", "claude", "-p", "--model", agy_model, text])
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
             await resp.write((json.dumps({"done": True, "status": f"由本机 Claude CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
@@ -203,7 +204,7 @@ async def handle_chat(request: web.Request):
     if agy_model.startswith("gpt-"):
         await resp.write((json.dumps({"status": f"本机 Codex CLI ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
         try:
-            reply = await run_local_cli(["cmd", "/c", "codex", "exec", text])
+            reply = await run_local_cli(["cmd", "/c", "codex", "exec", "-m", agy_model, text])
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
             await resp.write((json.dumps({"done": True, "status": f"由本机 Codex CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
@@ -303,7 +304,7 @@ async def handle_proxy(request: web.Request):
                     ("本地推理 · 图片理解 · 联网 · 电脑工具", "Antigravity 极简对话"),
                     ('accept="image/png,image/jpeg,image/webp"', 'accept="image/*,*/*"'),
                     ('title="添加图片">＋</button>', 'title="添加文件或相册图片"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>'),
-                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="gpt-6-2-astra">Codex · GPT-6.2 Astra</option><option value="gpt-6-1-sol">Codex · GPT-6.1 Sol</option></select><button class="chip active" id="thinkingButton"'),
+                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="gpt-6.2-sol">Codex · GPT-6.2 Sol</option><option value="gpt-6.2-astra">Codex · GPT-6.2 Astra</option><option value="gpt-6.1-terra">Codex · GPT-6.1 Terra</option><option value="gpt-6.1-sol">Codex · GPT-6.1 Sol</option><option value="gpt-6-astra">Codex · GPT-6 Astra</option></select><button class="chip active" id="thinkingButton"'),
                     ('<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'),
                     ('<button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>', '<button class="icon-btn" id="fullscreenButton" title="全屏 / 退出全屏">⛶</button><button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>'),
                     ('<script src="/remote-control.js"></script>', ''),
