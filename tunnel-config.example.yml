@@ -1,0 +1,7 @@
+tunnel: <YOUR_TUNNEL_ID>
+credentials-file: <PATH_TO_TUNNEL_CREDENTIALS_JSON>
+
+ingress:
+  - hostname: agy.example.com
+    service: http://127.0.0.1:18960
+  - service: http_status:404

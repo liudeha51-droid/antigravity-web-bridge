@@ -1,0 +1,364 @@
+import asyncio
+import datetime
+import hashlib
+import json
+import os
+import secrets
+import time
+from aiohttp import web, ClientSession
+
+UPSTREAM = os.environ.get("AGY_UPSTREAM", "http://127.0.0.1:17883")
+LS_ADDR = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "localhost:5387")
+LS_TOKEN = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")
+DEFAULT_CASCADE_ID = os.environ.get("AGY_DEFAULT_CASCADE", "b7609dec-a7c7-47bb-95f2-7b8267501ac2")
+
+TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".stream_token")
+if os.environ.get("AGY_STREAM_TOKEN"):
+    STREAM_TOKEN = os.environ["AGY_STREAM_TOKEN"].strip()
+elif os.path.exists(TOKEN_FILE):
+    with open(TOKEN_FILE, "r", encoding="utf-8") as f:
+        STREAM_TOKEN = f.read().strip()
+else:
+    STREAM_TOKEN = secrets.token_urlsafe(12)
+    with open(TOKEN_FILE, "w", encoding="utf-8") as f:
+        f.write(STREAM_TOKEN)
+
+COOKIE_SIG = hashlib.sha256(f"agy-shell-proxy:{STREAM_TOKEN}".encode()).hexdigest()
+
+LOGIN_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Antigravity · 深海工坊</title>
+<style>
+  body { margin:0; min-height:100dvh; display:flex; align-items:center; justify-content:center;
+         background:#0f172a; color:#e2e8f0; font-family:system-ui,-apple-system,sans-serif; }
+  .card { background:#1e293b; padding:30px 26px; border-radius:18px; width:min(360px,90vw);
+          border:1px solid #334155; box-shadow:0 20px 50px rgba(0,0,0,.45); text-align:center; }
+  h2 { margin:0 0 8px; font-size:20px; }
+  p { margin:0 0 18px; color:#94a3b8; font-size:13px; }
+  input { width:100%; box-sizing:border-box; padding:12px; border-radius:10px; border:1px solid #475569;
+          background:#0f172a; color:#fff; font-size:15px; margin-bottom:14px; }
+  button { width:100%; padding:12px; border:0; border-radius:10px; background:#4d6bfe;
+           color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
+</style>
+</head>
+<body>
+  <form class="card" method="POST" action="/__agy_login">
+    <h2>Antigravity · 深海工坊</h2>
+    <p>请输入访问口令进入 Antigravity 同步对话</p>
+    <input type="password" name="token" placeholder="访问口令" autofocus required>
+    <button type="submit">进入</button>
+  </form>
+</body>
+</html>"""
+
+def is_authed(request: web.Request) -> bool:
+    if request.cookies.get("agy_auth") == COOKIE_SIG:
+        return True
+    if request.query.get("token") == STREAM_TOKEN:
+        return True
+    return False
+
+def parse_iso_ts(val: str) -> float:
+    if not val:
+        return time.time()
+    try:
+        return datetime.datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return time.time()
+
+async def ls_rpc(method: str, payload: dict) -> dict:
+    url = f"http://{LS_ADDR}/exa.language_server_pb.LanguageServerService/{method}"
+    headers = {
+        "Content-Type": "application/json",
+        "x-codeium-csrf-token": LS_TOKEN,
+    }
+    async with ClientSession() as session:
+        async with session.post(url, headers=headers, json=payload, timeout=30) as resp:
+            text = await resp.text()
+            if resp.status >= 400:
+                raise RuntimeError(f"RPC {method} HTTP {resp.status}: {text[:300]}")
+            return json.loads(text) if text.strip() else {}
+
+def extract_agy_messages(steps: list):
+    msgs = []
+    last_user_config = None
+    running = False
+    for idx, st in enumerate(steps):
+        stype = st.get("type", "")
+        status = st.get("status", "")
+        if status in ("CORTEX_STEP_STATUS_RUNNING", "CORTEX_STEP_STATUS_WAITING"):
+            running = True
+        created = parse_iso_ts((st.get("metadata") or {}).get("createdAt", ""))
+        if stype == "CORTEX_STEP_TYPE_USER_INPUT":
+            ui = st.get("userInput") or {}
+            text = ui.get("userResponse") or "".join(
+                it.get("text", "") for it in (ui.get("items") or []) if isinstance(it, dict)
+            )
+            if ui.get("userConfig"):
+                last_user_config = ui["userConfig"]
+            if text.strip():
+                msgs.append({"id": idx + 1, "role": "user", "text": text, "body": {"text": text}, "created": created})
+        elif stype == "CORTEX_STEP_TYPE_PLANNER_RESPONSE":
+            pr = st.get("plannerResponse") or {}
+            text = pr.get("modifiedResponse") or pr.get("response") or ""
+            if text.strip():
+                msgs.append({"id": idx + 1, "role": "assistant", "text": text, "body": {"text": text}, "created": created})
+    return msgs, last_user_config, running
+
+async def handle_login(request: web.Request):
+    data = await request.post()
+    if data.get("token", "").strip() == STREAM_TOKEN:
+        resp = web.HTTPFound("/")
+        resp.set_cookie("agy_auth", COOKIE_SIG, httponly=True, samesite="Lax", max_age=86400 * 30)
+        return resp
+    return web.Response(text=LOGIN_HTML + "<script>alert('口令错误')</script>", content_type="text/html", status=401)
+
+async def handle_status(request: web.Request):
+    if not is_authed(request):
+        return web.Response(status=401, text="Unauthorized")
+    return web.json_response({"ready": True, "model": "Antigravity", "active_job": None})
+
+async def handle_chats(request: web.Request):
+    if not is_authed(request):
+        return web.Response(status=401, text="Unauthorized")
+    data = await ls_rpc("GetAllCascadeTrajectories", {})
+    summaries = data.get("trajectorySummaries") or {}
+    chats = []
+    for cid, info in summaries.items():
+        title = (info.get("summary") or "").strip()
+        if not title:
+            title = f"当前会话 ({cid[:8]})" if cid == DEFAULT_CASCADE_ID else f"会话 {cid[:8]}"
+        updated = parse_iso_ts(info.get("lastModifiedTime") or info.get("createdTime") or "")
+        chats.append({"id": cid, "title": title, "updated": updated, "archived": 0})
+    chats.sort(key=lambda x: (x["id"] != DEFAULT_CASCADE_ID, -x["updated"]))
+    return web.json_response({"chats": chats[:60]})
+
+async def handle_messages(request: web.Request):
+    if not is_authed(request):
+        return web.Response(status=401, text="Unauthorized")
+    cid = request.match_info["chat_id"]
+    data = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
+    msgs, _, _ = extract_agy_messages(data.get("steps") or [])
+    return web.json_response({"messages": msgs, "role_card": None, "game_context": None})
+
+async def handle_new_chat(request: web.Request):
+    if not is_authed(request):
+        return web.Response(status=401, text="Unauthorized")
+    try:
+        res = await ls_rpc("StartCascade", {"source": "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT"})
+        cid = res.get("cascadeId") or ""
+        if not cid:
+            return web.json_response({"error": "创建 Antigravity 会话失败"}, status=500)
+        return web.json_response({"id": cid})
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+
+async def handle_chat(request: web.Request):
+    if not is_authed(request):
+        return web.Response(status=401, text="Unauthorized")
+    body = await request.json()
+    cid = body.get("chat_id") or DEFAULT_CASCADE_ID
+    text = (body.get("text") or "").strip()
+    if not text:
+        return web.json_response({"error": "请输入消息"}, status=400)
+
+    # Get baseline steps & userConfig
+    before = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
+    before_steps = before.get("steps") or []
+    _, last_cfg, _ = extract_agy_messages(before_steps)
+    if not last_cfg:
+        # Fallback to current conversation's userConfig for brand new chats
+        ref = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": DEFAULT_CASCADE_ID})
+        _, last_cfg, _ = extract_agy_messages(ref.get("steps") or [])
+
+    payload = {"cascadeId": cid, "items": [{"text": text}]}
+    if last_cfg:
+        payload["cascadeConfig"] = last_cfg
+
+    resp = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "application/x-ndjson; charset=utf-8",
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+        },
+    )
+    await resp.prepare(request)
+    await resp.write((json.dumps({"status": "Antigravity 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    try:
+        await ls_rpc("SendUserCascadeMessage", payload)
+        sent_len = 0
+        start_idx = len(before_steps)
+        deadline = time.time() + 180
+        while time.time() < deadline:
+            await asyncio.sleep(0.8)
+            cur = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
+            steps = cur.get("steps") or []
+            new_steps = steps[start_idx:]
+            running = any(
+                st.get("status") in ("CORTEX_STEP_STATUS_RUNNING", "CORTEX_STEP_STATUS_WAITING")
+                for st in new_steps
+            )
+            texts = []
+            for st in new_steps:
+                if st.get("type") == "CORTEX_STEP_TYPE_PLANNER_RESPONSE":
+                    pr = st.get("plannerResponse") or {}
+                    t = pr.get("modifiedResponse") or pr.get("response") or ""
+                    if t.strip():
+                        texts.append(t)
+            full_text = "\n\n".join(texts)
+            if len(full_text) > sent_len:
+                delta = full_text[sent_len:]
+                sent_len = len(full_text)
+                await resp.write((json.dumps({"text": delta}, ensure_ascii=False) + "\n").encode("utf-8"))
+            if not running and sent_len > 0:
+                break
+        await resp.write((json.dumps({"done": True, "status": "由本机 Antigravity 实时驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
+    except Exception as e:
+        await resp.write((json.dumps({"error": str(e)}, ensure_ascii=False) + "\n").encode("utf-8"))
+    await resp.write_eof()
+    return resp
+
+async def handle_proxy(request: web.Request):
+    if not is_authed(request):
+        return web.Response(text=LOGIN_HTML, content_type="text/html")
+
+    if request.query.get("token") == STREAM_TOKEN and request.path == "/":
+        resp = web.HTTPFound("/")
+        resp.set_cookie("agy_auth", COOKIE_SIG, httponly=True, samesite="Lax", max_age=86400 * 30)
+        return resp
+
+    target_url = f"{UPSTREAM}{request.path_qs}"
+    req_headers = {
+        k: v for k, v in request.headers.items()
+        if k.lower() not in ("host", "content-length", "connection", "accept-encoding")
+    }
+    body = await request.read()
+
+    async with ClientSession() as session:
+        async with session.request(
+            request.method,
+            target_url,
+            headers=req_headers,
+            data=body if body else None,
+            allow_redirects=False,
+            timeout=None,
+        ) as up:
+            resp_headers = {
+                k: v for k, v in up.headers.items()
+                if k.lower() not in ("transfer-encoding", "connection", "content-encoding", "content-length")
+            }
+            ct = up.headers.get("Content-Type", "")
+            if request.path in ("/", "/index.html") and "text/html" in ct:
+                html_text = await up.text(errors="replace")
+                replacements = [
+                    ("<title>千问 · 深海工坊</title>", "<title>Antigravity · 深海工坊</title>"),
+                    ("千问 <span>UNLEASHED</span><small>深海女仆工坊</small>", "Antigravity <span>AGENT</span><small>智能体深海工坊</small>"),
+                    ("本地 Q4 助手", "Antigravity 助手"),
+                    ("Qwen3.8-27B · Q4_K_M", "Antigravity · Local Agent"),
+                    ("发送消息，让千问帮你思考、看图或操作电脑…", "给 Antigravity 发送消息…"),
+                    ("所有推理在本机完成", "由本机 Antigravity 实时驱动"),
+                    ("QWEN · 回答方式", "ANTIGRAVITY · 回答方式"),
+                    ("深海工坊应如何执行操作？", "Antigravity 应如何执行操作？"),
+                    ("本地推理 · 图片理解 · 联网 · 电脑工具", "Antigravity 极简对话"),
+                    ('accept="image/png,image/jpeg,image/webp"', 'accept="image/*,*/*"'),
+                    ('title="添加图片">＋</button>', 'title="添加文件或相册图片"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>'),
+                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option></select><button class="chip active" id="thinkingButton"'),
+                    ('<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'),
+                    ('<button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>', '<button class="icon-btn" id="fullscreenButton" title="全屏 / 退出全屏">⛶</button><button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>'),
+                    ('<script src="/remote-control.js"></script>', ''),
+                    ('<script src="/game-assistant.js"></script>', '<script>window.applyGameChat=function(){};window.updateGameAssistantStatus=function(){};window.gameAssistantEnabled=false;window.gameMode="";window.gameSelectedSet="";</script>'),
+                    ("</body>", """<script>(function(){
+const fsBtn=document.getElementById('fullscreenButton');
+if(fsBtn){
+  fsBtn.onclick=function(){
+    const el=document.documentElement;
+    if(!document.fullscreenElement&&!document.webkitFullscreenElement){
+      if(el.requestFullscreen) el.requestFullscreen().catch(()=>document.body.classList.toggle('immersive'));
+      else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      else document.body.classList.toggle('immersive');
+    }else{
+      if(document.exitFullscreen) document.exitFullscreen();
+      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+      document.body.classList.remove('immersive');
+    }
+  };
+  document.addEventListener('fullscreenchange',()=>{
+    fsBtn.textContent=document.fullscreenElement?'✕':'⛶';
+    if(!document.fullscreenElement) document.body.classList.remove('fs-kb-lift');
+  });
+}
+const isMobile=()=>window.innerWidth<=820;
+const closeSide=()=>{const sb=document.getElementById('sidebar');if(sb){sb.classList.remove('open');sb.classList.remove('show');}};
+const p=document.getElementById('prompt');
+const dropKb=()=>{document.body.classList.remove('fs-kb-lift');if(p&&document.activeElement===p) p.blur();};
+document.addEventListener('click',(e)=>{
+  if(!isMobile()) return;
+  if(e.target.closest('#chatList .chat-item')||e.target.closest('#newChat')){dropKb();setTimeout(closeSide,80);}
+  else if(e.target.closest('#sendButton')){setTimeout(dropKb,50);}
+  else if((e.target.closest('#messages')||e.target.closest('header'))&&!e.target.closest('#menuButton')){dropKb();closeSide();}
+  else if(e.target.closest('.workspace')&&!e.target.closest('#menuButton')&&!e.target.closest('.composer-wrap')){dropKb();closeSide();}
+});
+if(p){
+  p.addEventListener('keydown',(e)=>{
+    if(isMobile()&&e.key==='Enter'&&!e.shiftKey){e.stopImmediatePropagation();}
+  },true);
+}
+if(window.visualViewport){
+  let lastH=window.visualViewport.height;
+  const syncViewport=()=>{
+    if(!isMobile()) return;
+    const vh=window.visualViewport.height;
+    const h=Math.round(vh)+'px';
+    document.documentElement.style.setProperty('--vvh',h);
+    window.scrollTo(0,0);
+    const inFs=!!(document.fullscreenElement||document.webkitFullscreenElement);
+    if(vh > lastH + 80){
+      dropKb();
+    }else{
+      const kbNotResized=inFs && (document.activeElement===p) && (vh >= window.screen.height * 0.82);
+      document.body.classList.toggle('fs-kb-lift', kbNotResized);
+    }
+    lastH=vh;
+    const msgs=document.getElementById('messages');
+    if(msgs&&document.activeElement===p) setTimeout(()=>{msgs.scrollTop=msgs.scrollHeight;},60);
+  };
+  window.visualViewport.addEventListener('resize',syncViewport);
+  window.visualViewport.addEventListener('scroll',syncViewport);
+  if(p){
+    p.addEventListener('focus',()=>setTimeout(syncViewport,150));
+    p.addEventListener('blur',()=>{document.body.classList.remove('fs-kb-lift');setTimeout(syncViewport,120);});
+  }
+  syncViewport();
+}
+})();</script></body>"""),
+                    ("</head>", "<style>:root{--vvh:100dvh;}.nav-item,.side-status,#archiveChats,#roleLibraryButton,#gameAssistantButton,#settingsButton,#archiveChat,#thinkingButton,#webButton,#computerButton,#permissionButton,#generationMode,#localModelsButton,#answerModeButton,#replyShortcuts{display:none!important;}.composer-tools{display:flex!important;align-items:center!important;justify-content:space-between!important;}.capability-controls{display:flex!important;align-items:center!important;gap:8px!important;}#attachButton{display:inline-flex!important;align-items:center!important;justify-content:center!important;padding:0!important;line-height:1!important;}.agy-select{border:1px solid rgba(100,116,139,.25);background:transparent;color:inherit;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;outline:none;}html,body,.shell,.workspace{height:var(--vvh,100dvh)!important;max-height:var(--vvh,100dvh)!important;overflow:hidden!important;}body.immersive .composer-foot{display:none!important;}body.fs-kb-lift .composer-wrap{padding-bottom:42dvh!important;transition:padding-bottom .15s ease;}@media(max-width:820px){.composer-wrap{padding-bottom:calc(6px + env(safe-area-inset-bottom))!important;}.composer-foot{display:none!important;}.composer{padding:8px 10px!important;}#prompt{font-size:16px!important;min-height:40px!important;}#attachButton,#sendButton,#stopButton{width:38px!important;height:38px!important;}.agy-select{font-size:12px!important;padding:4px 8px!important;max-width:165px!important;}.header-actions .icon-btn{min-width:36px!important;min-height:36px!important;}}</style></head>"),
+                ]
+                for old, new in replacements:
+                    html_text = html_text.replace(old, new)
+                return web.Response(status=up.status, text=html_text, content_type="text/html", charset="utf-8")
+
+            resp = web.StreamResponse(status=up.status, headers=resp_headers)
+            await resp.prepare(request)
+            async for chunk in up.content.iter_chunked(8192):
+                await resp.write(chunk)
+            await resp.write_eof()
+            return resp
+
+app = web.Application(client_max_size=100 * 1024 * 1024)
+app.router.add_post("/__agy_login", handle_login)
+app.router.add_get("/api/status", handle_status)
+app.router.add_get("/api/chats", handle_chats)
+app.router.add_get("/api/messages/{chat_id}", handle_messages)
+app.router.add_post("/api/new", handle_new_chat)
+app.router.add_post("/api/chat", handle_chat)
+app.router.add_route("*", "/{tail:.*}", handle_proxy)
+
+if __name__ == "__main__":
+    port = int(os.environ.get("AGY_STREAM_PORT", "18960"))
+    print(f"[agy-shell-proxy] http://127.0.0.1:{port} -> LS {LS_ADDR} + UI {UPSTREAM}", flush=True)
+    web.run_app(app, host="127.0.0.1", port=port, print=None)
