@@ -864,8 +864,87 @@ if(window.visualViewport){
             await resp.write_eof()
             return resp
 
+async def handle_mcp(request: web.Request):
+    # Support ?token=... or Authorization: Bearer ...
+    auth_hdr = request.headers.get("Authorization", "")
+    bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+    if not (is_authed(request) or bearer == STREAM_TOKEN):
+        return web.json_response({"error": "Unauthorized"}, status=401)
+
+    if request.method == "OPTIONS":
+        return web.Response(status=204, headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, Mcp-Session-Id",
+        })
+
+    if request.method == "GET":
+        return web.json_response({
+            "name": "local-codex-mcp",
+            "version": "1.0.0",
+            "protocol": "mcp-streamable-http",
+            "tools": [t["name"] for t in CLAUDE_TOOLS],
+        })
+
+    try:
+        rpc = await request.json()
+    except Exception:
+        return web.json_response({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status=400)
+
+    req_id = rpc.get("id")
+    method = rpc.get("method", "")
+    params = rpc.get("params") or {}
+    cors = {"Access-Control-Allow-Origin": "*"}
+
+    if method == "initialize":
+        return web.json_response({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": params.get("protocolVersion") or "2025-03-26",
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "local-codex-mcp", "version": "1.0.0"},
+            },
+        }, headers=cors)
+
+    if method == "notifications/initialized" or method == "ping":
+        if req_id is None:
+            return web.Response(status=202, headers=cors)
+        return web.json_response({"jsonrpc": "2.0", "id": req_id, "result": {}}, headers=cors)
+
+    if method == "tools/list":
+        mcp_tools = [
+            {
+                "name": t["name"],
+                "description": t["description"],
+                "inputSchema": t["input_schema"],
+            }
+            for t in CLAUDE_TOOLS
+        ]
+        return web.json_response({"jsonrpc": "2.0", "id": req_id, "result": {"tools": mcp_tools}}, headers=cors)
+
+    if method == "tools/call":
+        tname = params.get("name", "")
+        targs = params.get("arguments") or {}
+        result_text = await exec_claude_tool(tname, targs)
+        return web.json_response({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{"type": "text", "text": result_text}],
+                "isError": result_text.startswith("工具执行失败") or result_text.startswith("未知工具"),
+            },
+        }, headers=cors)
+
+    return web.json_response({
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }, headers=cors)
+
 app = web.Application(client_max_size=100 * 1024 * 1024)
 app.router.add_post("/__agy_login", handle_login)
+app.router.add_route("*", "/mcp", handle_mcp)
 app.router.add_get("/api/status", handle_status)
 app.router.add_get("/api/chats", handle_chats)
 app.router.add_get("/api/messages/{chat_id}", handle_messages)
