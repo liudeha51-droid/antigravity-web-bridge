@@ -55,14 +55,80 @@ async def ask_antigravity(prompt: str) -> str:
     err = stderr.decode("utf-8", errors="replace").strip()
     raise RuntimeError(err or f"agy exited with {proc.returncode}")
 
+CLAUDE_MODELS = [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-fable-5-2",
+]
+CLAUDE_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".claude_api_key")
+CLAUDE_PROXY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".claude_proxy")
+
+def get_claude_key() -> str:
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return os.environ["ANTHROPIC_API_KEY"].strip()
+    if os.path.exists(CLAUDE_KEY_FILE):
+        with open(CLAUDE_KEY_FILE, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    return ""
+
+def get_claude_proxy() -> str:
+    if os.environ.get("CLAUDE_US_PROXY"):
+        return os.environ["CLAUDE_US_PROXY"].strip()
+    if os.path.exists(CLAUDE_PROXY_FILE):
+        with open(CLAUDE_PROXY_FILE, "r", encoding="utf-8") as f:
+            val = f.read().strip()
+            if val:
+                return val
+    return os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "http://127.0.0.1:7897"
+
+async def ask_claude_api(model: str, messages: list) -> str:
+    api_key = get_claude_key()
+    if not api_key:
+        raise RuntimeError("未配置 .claude_api_key 或 ANTHROPIC_API_KEY")
+    proxy = get_claude_proxy()
+    sys_parts = []
+    chat_msgs = []
+    for m in messages:
+        role = m.get("role", "user")
+        content = m.get("content", "")
+        if isinstance(content, list):
+            content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
+        content = str(content).strip()
+        if not content:
+            continue
+        if role == "system":
+            sys_parts.append(content)
+        else:
+            chat_msgs.append({"role": "assistant" if role == "assistant" else "user", "content": content})
+    if not chat_msgs:
+        chat_msgs = [{"role": "user", "content": "Hello"}]
+    payload = {"model": model, "max_tokens": 4096, "messages": chat_msgs}
+    if sys_parts:
+        payload["system"] = "\n\n".join(sys_parts)
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "user-agent": "anthropic-python/0.49.0",
+    }
+    async with ClientSession(trust_env=False) as session:
+        async with session.post("https://api.anthropic.com/v1/messages", headers=headers, json=payload, proxy=proxy, timeout=120) as resp:
+            raw = await resp.text()
+            if resp.status >= 400:
+                raise RuntimeError(f"Anthropic HTTP {resp.status}: {raw[:300]}")
+            data = json.loads(raw)
+            return "\n".join(b.get("text", "") for b in (data.get("content") or []) if b.get("type") == "text").strip()
+
 async def handle_health(request: web.Request):
     return web.json_response({"status": "ok"})
 
 async def handle_models(request: web.Request):
-    return web.json_response({
-        "object": "list",
-        "data": [{"id": MODEL_ID, "object": "model", "created": int(time.time()), "owned_by": "antigravity"}],
-    })
+    now = int(time.time())
+    items = [{"id": MODEL_ID, "object": "model", "created": now, "owned_by": "antigravity"}]
+    for cm in CLAUDE_MODELS:
+        items.append({"id": cm, "object": "model", "created": now, "owned_by": "anthropic"})
+    return web.json_response({"object": "list", "data": items})
 
 async def handle_chat(request: web.Request):
     body = await request.json()
@@ -72,6 +138,11 @@ async def handle_chat(request: web.Request):
     prompt = build_prompt(messages)
     cid = f"chatcmpl-{uuid.uuid4().hex[:16]}"
     created = int(time.time())
+
+    async def get_reply():
+        if model.startswith("claude-"):
+            return await ask_claude_api(model, messages)
+        return await ask_antigravity(prompt)
 
     if stream:
         resp = web.StreamResponse(
@@ -84,9 +155,9 @@ async def handle_chat(request: web.Request):
         )
         await resp.prepare(request)
         try:
-            reply = await ask_antigravity(prompt)
+            reply = await get_reply()
         except Exception as e:
-            reply = f"[Antigravity 调用失败] {e}"
+            reply = f"[调用失败] {e}"
 
         chunk = {
             "id": cid,
@@ -109,9 +180,9 @@ async def handle_chat(request: web.Request):
         return resp
 
     try:
-        reply = await ask_antigravity(prompt)
+        reply = await get_reply()
     except Exception as e:
-        reply = f"[Antigravity 调用失败] {e}"
+        reply = f"[调用失败] {e}"
 
     return web.json_response({
         "id": cid,
