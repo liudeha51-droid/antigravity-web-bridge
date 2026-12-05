@@ -157,6 +157,8 @@ async def handle_new_chat(request: web.Request):
         return web.json_response({"error": str(e)}, status=500)
 
 CLAUDE_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".claude_api_key")
+CLAUDE_PROXY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".claude_proxy")
+_US_CHECK_CACHE = {"ts": 0.0, "country": ""}
 
 def get_claude_api_key() -> str:
     if os.environ.get("ANTHROPIC_API_KEY"):
@@ -166,23 +168,56 @@ def get_claude_api_key() -> str:
             return f.read().strip()
     return ""
 
+def get_claude_proxy() -> str:
+    if os.environ.get("CLAUDE_US_PROXY"):
+        return os.environ["CLAUDE_US_PROXY"].strip()
+    if os.path.exists(CLAUDE_PROXY_FILE):
+        with open(CLAUDE_PROXY_FILE, "r", encoding="utf-8") as f:
+            val = f.read().strip()
+            if val:
+                return val
+    return os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "http://127.0.0.1:7897"
+
+async def verify_us_exit(session: ClientSession, proxy: str):
+    now = time.time()
+    if now - _US_CHECK_CACHE["ts"] < 300 and _US_CHECK_CACHE["country"] == "US":
+        return
+    try:
+        async with session.get("https://ipinfo.io/json", proxy=proxy, timeout=8) as r:
+            if r.status == 200:
+                info = await r.json()
+                country = (info.get("country") or "").upper()
+                _US_CHECK_CACHE["ts"] = now
+                _US_CHECK_CACHE["country"] = country
+                if country != "US":
+                    raise RuntimeError(f"防封拦截：当前代理出口为 {country or '未知'}（非美国 US），已阻止调用 Claude API，请先切换美国节点。")
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError(f"防封拦截：无法验证美国代理出口 ({proxy})：{e}")
+
 async def call_anthropic_api(model: str, text: str) -> str:
     api_key = get_claude_api_key()
     if not api_key:
         raise RuntimeError("未配置 ANTHROPIC_API_KEY 或 .claude_api_key")
+    proxy = get_claude_proxy()
+    if not proxy:
+        raise RuntimeError("防封拦截：未配置美国代理出口，禁止直连 Claude API。")
     url = "https://api.anthropic.com/v1/messages"
     headers = {
         "x-api-key": api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
+        "user-agent": "anthropic-python/0.49.0",
     }
     payload = {
         "model": model,
         "max_tokens": 4096,
         "messages": [{"role": "user", "content": text}],
     }
-    async with ClientSession(trust_env=True) as session:
-        async with session.post(url, headers=headers, json=payload, timeout=120) as resp:
+    async with ClientSession(trust_env=False) as session:
+        await verify_us_exit(session, proxy)
+        async with session.post(url, headers=headers, json=payload, proxy=proxy, timeout=120) as resp:
             raw = await resp.text()
             if resp.status >= 400:
                 raise RuntimeError(f"Anthropic HTTP {resp.status}: {raw[:300]}")
