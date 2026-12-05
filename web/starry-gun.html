@@ -1,74 +1,510 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>星月夜 · 星轨战术步枪</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STARRY NIGHT · 3D 后现代星月夜战术步枪</title>
 <style>
-  :root{color-scheme:dark;--ink:#07102f;--gold:#f5d98a;--blue:#2a5bd7;}
-  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050a20;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f5d98a}
-  body{user-select:none} #app{position:relative;width:100%;height:100%;background:radial-gradient(circle at 72% 15%,#263f85 0,#101b4d 34%,#050a20 78%)}
-  canvas{display:block;width:100%;height:100%;cursor:crosshair}
-  .hud{position:absolute;inset:0;pointer-events:none;padding:22px;display:flex;justify-content:space-between;align-items:flex-start;text-shadow:0 0 12px #000}
-  .panel{pointer-events:auto;border:1px solid #5670c6aa;background:linear-gradient(145deg,#09133be6,#10245bd9);box-shadow:0 0 28px #1d3b8c77,inset 0 0 22px #2a5bd722;border-radius:14px;padding:14px 16px;backdrop-filter:blur(6px)}
-  .brand{letter-spacing:.18em;font-weight:800;font-size:14px}.sub{font-size:11px;opacity:.72;letter-spacing:.08em;margin-top:3px}
-  .stats{display:grid;grid-template-columns:repeat(4,auto);gap:16px}.stat b{display:block;font-size:20px;color:#fff}.stat span{font-size:10px;color:#aebcec;letter-spacing:.08em}
-  .controls{position:absolute;left:22px;bottom:22px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:70%}.btn{border:1px solid #6d85dc;color:var(--gold);background:#0b1a4acc;border-radius:999px;padding:9px 13px;font:inherit;font-size:12px;cursor:pointer;box-shadow:0 0 12px #2a5bd744}.btn:hover{background:#1d3b8c}.hint{font-size:11px;color:#b7c2ea;opacity:.75}
-  #scope{position:absolute;right:22px;bottom:22px;width:150px;height:150px;border:1px solid #f5d98a99;border-radius:50%;overflow:hidden;box-shadow:0 0 20px #d4a84b66;background:#07102fcc;pointer-events:none}.scope-label{position:absolute;right:35px;bottom:180px;font-size:10px;letter-spacing:.14em;color:#f5d98a88}
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #050816; color: #eef2ff;
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; user-select: none; }
+  #webgl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #webgl:active { cursor: grabbing; }
+  .hud-top { position: fixed; top: 18px; left: 20px; right: 20px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10; }
+  .brand { background: rgba(8, 13, 34, 0.72); backdrop-filter: blur(12px); border: 1px solid rgba(246, 201, 107, 0.35);
+           border-radius: 14px; padding: 12px 18px; box-shadow: 0 10px 35px rgba(0,0,0,0.45); }
+  .brand .tag { font-size: 11px; letter-spacing: 2.2px; color: #f6c96b; font-weight: 700; text-transform: uppercase; }
+  .brand h1 { font-size: 20px; margin-top: 3px; background: linear-gradient(90deg, #fff5d6, #7dd3fc, #c084fc);
+              -webkit-background-clip: text; color: transparent; font-weight: 800; }
+  .brand p { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+  .stats { display: flex; gap: 10px; pointer-events: auto; }
+  .stat-box { background: rgba(8, 13, 34, 0.72); backdrop-filter: blur(12px); border: 1px solid rgba(125, 211, 252, 0.28);
+              border-radius: 12px; padding: 10px 14px; text-align: center; min-width: 78px; }
+  .stat-box .val { font-size: 18px; font-weight: 800; color: #fde68a; }
+  .stat-box .lbl { font-size: 10px; color: #94a3b8; letter-spacing: 1px; margin-top: 2px; }
+  .hud-bottom { position: fixed; bottom: 18px; left: 20px; right: 20px; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 10; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; pointer-events: auto; }
+  .btn { background: rgba(12, 20, 48, 0.82); color: #e2e8f0; border: 1px solid rgba(147, 197, 253, 0.35);
+         border-radius: 999px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+         transition: all .15s ease; backdrop-filter: blur(8px); }
+  .btn:hover { border-color: #f6c96b; color: #fff; transform: translateY(-1px); }
+  .btn.active { background: linear-gradient(135deg, #2563eb, #7c3aed); border-color: #fde68a; color: #fff; box-shadow: 0 0 18px rgba(124, 58, 237, 0.5); }
+  .btn.fire { background: linear-gradient(135deg, #d97706, #f59e0b); border-color: #fef08a; color: #0b1026; font-weight: 800; }
+  .bullet-card { pointer-events: auto; background: rgba(8, 13, 34, 0.78); backdrop-filter: blur(12px);
+                 border: 1px solid rgba(246, 201, 107, 0.4); border-radius: 14px; padding: 10px 14px; width: 220px; }
+  .bullet-card .b-title { font-size: 11px; color: #f6c96b; letter-spacing: 1.5px; font-weight: 700; }
+  .bullet-card .b-sub { font-size: 12px; color: #cbd5e1; margin-top: 4px; line-height: 1.45; }
 </style>
 </head>
-<body><main id="app"><canvas id="scene"></canvas><div class="hud">
-  <div class="panel"><div class="brand">✦ NIGHTFALL / STELLAR ARMAMENT</div><div class="sub">VAN GOGH // POST-FUTURE SKIN SYSTEM</div></div>
-  <div class="panel stats"><div class="stat"><b id="ammo">∞</b><span>AMMO</span></div><div class="stat"><b id="hits">0</b><span>HITS</span></div><div class="stat"><b id="mode">SINGLE</b><span>MODE [B]</span></div><div class="stat"><b id="mag">ON</b><span>SCOPE [M]</span></div></div>
-</div><div class="controls"><button class="btn" id="modeBtn">MODE: SINGLE</button><button class="btn" id="magBtn">SCOPE: ON</button><span class="hint">拖拽旋转枪身 · 左键开火 · B 切换模式 · M 放大镜</span></div><span class="scope-label">ORBITAL SCOPE</span><div id="scope"><canvas id="scopeCanvas"></canvas></div></main>
-<script>
-(() => {
-  'use strict';
-  const canvas=document.getElementById('scene'), ctx=canvas.getContext('2d'), scope=document.getElementById('scope'), sc=scope.querySelector('canvas'), sctx=sc.getContext('2d');
-  const TAU=Math.PI*2, DPR=Math.min(devicePixelRatio||1,2); let W=0,H=0, mouse={x:0,y:0,down:false,inside:false}, aim={x:0,y:0};
-  let yaw=0,pitch=0,drag=false,last={x:0,y:0}, rapid=false,scopeOn=true,shots=0,hits=0, lastShot=null, lastTime=0;
-  const bullets=[], particles=[], ripples=[], stars=[]; const targets=[];
-  const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  function resize(){W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0); sc.width=150*DPR;sc.height=150*DPR;sctx.setTransform(DPR,0,0,DPR,0,0); if(!targets.length)for(let i=0;i<5;i++)targets.push({a:rand(0,TAU),r:rand(.28,.45),speed:rand(.06,.14),size:rand(25,40),phase:rand(0,TAU)});}
-  addEventListener('resize',resize); resize();
-  for(let i=0;i<170;i++) stars.push({x:Math.random(),y:Math.random(),r:rand(.3,1.8),a:rand(0,TAU),tw:rand(.6,2.6)});
-  function worldTarget(t,time){return{x:W*(.5+t.r*Math.cos(t.a+time*t.speed)),y:H*(.25+t.r*.9*Math.sin(t.a+time*t.speed*.8)),s:t.size*(.85+.15*Math.sin(time+t.phase))};}
-  function fire(){const now=performance.now(); if(!rapid&&now-lastTime<180)return; lastTime=now; shots++; const g=gunPose(); const ang=Math.atan2(aim.y-g.mz.y,aim.x-g.mz.x); bullets.push({x:g.mz.x,y:g.mz.y,vx:Math.cos(ang)*rand(520,620),vy:Math.sin(ang)*rand(520,620),life:2.3,age:0,spin:rand(0,TAU)}); lastShot={x:g.mz.x,y:g.mz.y,life:.22}; for(let i=0;i<22;i++)particles.push({x:g.mz.x,y:g.mz.y,vx:rand(-130,130),vy:rand(-130,130),life:rand(.15,.35),age:0,kind:'muzzle',h:Math.random()});}
-  function gunPose(){const cx=W*.5,cy=H*.67,scale=Math.min(W,H)/900, dir=yaw; return {cx,cy,scale,angle:dir,mz:{x:cx+Math.cos(dir)*300*scale,y:cy+Math.sin(dir)*300*scale-22*scale}};}
-  function drawBackground(time){ctx.clearRect(0,0,W,H); const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#111d52');g.addColorStop(.55,'#0b1740');g.addColorStop(1,'#040816');ctx.fillStyle=g;ctx.fillRect(0,0,W,H); stars.forEach(s=>{const tw=.35+.65*(.5+.5*Math.sin(time*s.tw+s.a));ctx.fillStyle=`rgba(245,217,138,${tw*.8})`;ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r*tw,0,TAU);ctx.fill()});
-    // starry-night swirling sky
-    ctx.save();ctx.globalCompositeOperation='lighter'; for(let k=0;k<7;k++){ctx.strokeStyle=`rgba(${40+k*20},${95+k*15},${220-k*13},.10)`;ctx.lineWidth=10-k;ctx.beginPath();for(let i=0;i<130;i++){const a=i*.16+time*.03+k*.8,r=35+i*1.5,x=W*.74+Math.cos(a)*r,y=H*.18+Math.sin(a)*r*.48;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}ctx.restore();
-    const mx=W*.72,my=H*.18;ctx.save();ctx.shadowBlur=30;ctx.shadowColor='#f5d98a';ctx.fillStyle='#f5d98a';ctx.beginPath();ctx.arc(mx,my,45,0,TAU);ctx.fill();ctx.globalCompositeOperation='destination-out';ctx.beginPath();ctx.arc(mx+18,my-10,43,0,TAU);ctx.fill();ctx.restore();
-    ctx.fillStyle='#020512';ctx.beginPath();ctx.moveTo(0,H*.82);for(let x=0;x<=W;x+=70)ctx.lineTo(x,H*(.78+Math.sin(x*.008)*.08));ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+<body>
+<canvas id="webgl"></canvas>
+
+<div class="hud-top">
+  <div class="brand">
+    <div class="tag">MASTERCRAFT BLUEPRINT · COD / VALORANT GRADE</div>
+    <h1>星月夜 · ASTRAL VANDAL 3D</h1>
+    <p>后现代梵高星月夜视差星云着色器 · 鎏金战术浮雕 · 双螺旋星轨曳光弹</p>
+  </div>
+  <div class="stats">
+    <div class="stat-box"><div class="val" id="ammoVal">30</div><div class="lbl">STAR ROUNDS</div></div>
+    <div class="stat-box"><div class="val" id="modeVal">AUTO</div><div class="lbl">FIRE MODE</div></div>
+  </div>
+</div>
+
+<div class="hud-bottom">
+  <div class="controls">
+    <button class="btn fire" id="fireBtn">✦ 按住开火 (Space)</button>
+    <button class="btn active" id="modeBtn">连发模式</button>
+    <button class="btn" id="themeBtn">配色：梦境星夜</button>
+    <button class="btn" id="reloadBtn">换弹 [R]</button>
+    <button class="btn" id="resetBtn">重置视角</button>
+  </div>
+  <div class="bullet-card">
+    <div class="b-title">✦ 定制星月夜曳光弹</div>
+    <div class="b-sub">5.56mm 钴蓝水晶弹头 + 鎏金星纹弹壳<br>双螺旋金蓝星轨拖尾 · 星尘粒子尾焰</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
   }
-  function drawTarget(t,time){const p=worldTarget(t,time);ctx.save();ctx.translate(p.x,p.y);ctx.shadowBlur=18;ctx.shadowColor='#f5d98a';ctx.fillStyle='#f5d98a';ctx.beginPath();ctx.arc(0,0,p.s,0,TAU);ctx.fill();ctx.globalCompositeOperation='destination-out';ctx.beginPath();ctx.arc(p.s*.35,-p.s*.2,p.s*.85,0,TAU);ctx.fill();ctx.restore();}
-  function drawGun(time){const p=gunPose();ctx.save();ctx.translate(p.cx,p.cy);ctx.rotate(p.angle*.45+pitch*.25);const sca=p.scale;ctx.scale(sca,sca);const hi=.5+.5*Math.cos(p.angle);ctx.shadowBlur=mouse.inside?28:12;ctx.shadowColor='#2a5bd7';
-    // stock/body silhouette
-    ctx.fillStyle='#091437';ctx.strokeStyle='#4969c2';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-310,-40);ctx.lineTo(-250,-80);ctx.lineTo(-70,-77);ctx.lineTo(-25,-45);ctx.lineTo(230,-42);ctx.lineTo(305,-17);ctx.lineTo(286,25);ctx.lineTo(70,30);ctx.lineTo(30,70);ctx.lineTo(-80,70);ctx.lineTo(-105,32);ctx.lineTo(-270,40);ctx.lineTo(-305,10);ctx.closePath();ctx.fill();ctx.stroke();
-    // barrel / rails
-    ctx.fillStyle='#1d3b8c';ctx.fillRect(90,-63,230,22);ctx.fillStyle='#2a5bd7';ctx.fillRect(180,-37,140,12);ctx.fillStyle='#0b1a4a';ctx.fillRect(35,24,85,72);ctx.strokeStyle='#d4a84b';ctx.strokeRect(40,28,72,62);
-    // nebula swirls on receiver
-    ctx.save();ctx.beginPath();ctx.rect(-120,-62,205,105);ctx.clip();ctx.globalCompositeOperation='lighter';for(let k=0;k<9;k++){ctx.beginPath();ctx.strokeStyle=k%2?'rgba(245,217,138,.65)':'rgba(42,91,215,.8)';ctx.lineWidth=3;for(let i=0;i<80;i++){const a=i*.22+k*.7,r=3+i*1.3,x=-25+Math.cos(a)*r,y=-8+Math.sin(a)*r*.42;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}ctx.restore();
-    // energy core breathing
-    const pulse=1+.18*Math.sin(time*2.4);ctx.save();ctx.translate(-20,-2);ctx.globalCompositeOperation='lighter';ctx.shadowBlur=22;ctx.shadowColor='#f5d98a';ctx.strokeStyle='#d4a84b';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,0,25*pulse,0,TAU);ctx.stroke();ctx.strokeStyle='#2a5bd7';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,34*pulse,-time,time+Math.PI*1.5);ctx.stroke();ctx.fillStyle='#f5d98a';ctx.beginPath();ctx.arc(0,0,10*pulse,0,TAU);ctx.fill();ctx.restore();
-    // grip and gold accents
-    ctx.fillStyle='#d4a84b';ctx.fillRect(-242,-73,24,8);ctx.fillRect(-228,34,56,7);ctx.fillStyle='#f5d98a';ctx.fillRect(135,-60,4,16);ctx.fillRect(151,-60,4,16);
-    ctx.restore();
-    // crescent reticle at aim
-    ctx.save();ctx.translate(aim.x,aim.y);ctx.globalCompositeOperation='lighter';ctx.shadowBlur=mouse.inside?26:12;ctx.shadowColor='#f5d98a';ctx.strokeStyle='#f5d98a';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,18,Math.PI*.35,Math.PI*1.65);ctx.stroke();ctx.strokeStyle='#2a5bd7';ctx.beginPath();ctx.arc(5,0,18,Math.PI*1.35,Math.PI*.35);ctx.stroke();ctx.restore();
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('webgl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050816);
+scene.fog = new THREE.FogExp2(0x050816, 0.035);
+
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0.6, 1.1, 7.6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 3.2;
+controls.maxDistance = 14;
+controls.target.set(0.2, 0.1, 0);
+
+// Studio + Celestial Lighting
+scene.add(new THREE.AmbientLight(0x3b4d8a, 1.3));
+const keyLight = new THREE.DirectionalLight(0xfff1cc, 2.8);
+keyLight.position.set(5, 8, 6);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 2.4);
+rimLight.position.set(-6, 4, -5);
+scene.add(rimLight);
+const purpleFill = new THREE.PointLight(0xa855f7, 3.0, 18);
+purpleFill.position.set(0, -2.5, 3);
+scene.add(purpleFill);
+const muzzleLight = new THREE.PointLight(0xfde047, 0, 12);
+scene.add(muzzleLight);
+
+// Background Starry Sky Dome
+const starGeo = new THREE.BufferGeometry();
+const starCount = 1200;
+const starPos = new Float32Array(starCount * 3);
+const starCol = new Float32Array(starCount * 3);
+const cGold = new THREE.Color(0xfde68a), cBlue = new THREE.Color(0x60a5fa), cPurp = new THREE.Color(0xc084fc);
+for (let i = 0; i < starCount; i++) {
+  const r = 22 + Math.random() * 45;
+  const th = Math.random() * Math.PI * 2;
+  const ph = Math.acos(2 * Math.random() - 1);
+  starPos[i*3] = r * Math.sin(ph) * Math.cos(th);
+  starPos[i*3+1] = r * Math.cos(ph);
+  starPos[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+  const c = Math.random() < 0.35 ? cGold : (Math.random() < 0.65 ? cBlue : cPurp);
+  starCol[i*3] = c.r; starCol[i*3+1] = c.g; starCol[i*3+2] = c.b;
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.85 })));
+
+// --- Custom GLSL Postmodern Starry Night Parallax Shader ---
+const PALETTES = [
+  { name: '梦境星夜', c1: new THREE.Color(0x09133a), c2: new THREE.Color(0x1d4ed8), c3: new THREE.Color(0x7c3aed), gold: new THREE.Color(0xfacc15) },
+  { name: '鎏金月蚀', c1: new THREE.Color(0x120b24), c2: new THREE.Color(0x4c1d95), c3: new THREE.Color(0xd97706), gold: new THREE.Color(0xfef08a) },
+  { name: '极光深空', c1: new THREE.Color(0x041b2d), c2: new THREE.Color(0x0284c7), c3: new THREE.Color(0x10b981), gold: new THREE.Color(0x93c5fd) },
+];
+let themeIdx = 0;
+
+const starryUniforms = {
+  uTime: { value: 0 },
+  uColor1: { value: PALETTES[0].c1.clone() },
+  uColor2: { value: PALETTES[0].c2.clone() },
+  uColor3: { value: PALETTES[0].c3.clone() },
+  uGold:   { value: PALETTES[0].gold.clone() },
+};
+
+const starryMat = new THREE.ShaderMaterial({
+  uniforms: starryUniforms,
+  vertexShader: `
+    varying vec3 vNormal;
+    varying vec3 vWorldPos;
+    varying vec3 vLocalPos;
+    void main() {
+      vLocalPos = position;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldPos = wp.xyz;
+      vNormal = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform vec3 uColor1;
+    uniform vec3 uColor2;
+    uniform vec3 uColor3;
+    uniform vec3 uGold;
+    varying vec3 vNormal;
+    varying vec3 vWorldPos;
+    varying vec3 vLocalPos;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+
+    void main() {
+      vec3 viewDir = normalize(cameraPosition - vWorldPos);
+      // Parallax Starry Night swirl coordinates
+      vec2 uv = vLocalPos.xy * 1.6 + viewDir.xy * 0.35;
+      float angle = atan(uv.y, uv.x);
+      float rad = length(uv);
+      float swirl = sin(rad * 7.5 - angle * 3.0 - uTime * 1.1) * 0.5 + 0.5;
+      float n1 = noise(uv * 3.2 + vec2(uTime * 0.25, -uTime * 0.15));
+      float n2 = noise(uv * 7.0 - vec2(uTime * 0.3, uTime * 0.2));
+
+      vec3 col = mix(uColor1, uColor2, smoothstep(0.15, 0.85, n1));
+      col = mix(col, uColor3, smoothstep(0.45, 0.92, swirl * n2));
+
+      // Postmodern brushstroke gold veins
+      float vein = smoothstep(0.76, 0.92, sin((uv.x * 5.0 + n1 * 3.5) + uTime * 0.6) * 0.5 + 0.5);
+      col += uGold * vein * 0.45;
+
+      // Twinkling stars inside the gun surface
+      vec2 cell = floor(uv * 16.0);
+      float star = step(0.965, hash(cell)) * (0.5 + 0.5 * sin(uTime * 4.0 + hash(cell) * 20.0));
+      col += vec3(1.0, 0.95, 0.8) * star * 1.4;
+
+      // Metallic specular & Fresnel cosmic rim
+      vec3 lightDir = normalize(vec3(0.6, 0.9, 0.7));
+      float diff = max(dot(vNormal, lightDir), 0.25);
+      vec3 halfV = normalize(lightDir + viewDir);
+      float spec = pow(max(dot(vNormal, halfV), 0.0), 48.0);
+      float fresnel = pow(1.0 - max(dot(vNormal, viewDir), 0.0), 3.0);
+
+      vec3 finalCol = col * (0.65 + 0.65 * diff) + uGold * spec * 0.75 + mix(uColor2, uGold, 0.5) * fresnel * 0.85;
+      gl_FragColor = vec4(finalCol, 1.0);
+    }
+  `
+});
+
+// PBR Materials for Gun Hardware
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xf5c85b, metalness: 0.92, roughness: 0.22 });
+const darkMetal = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.85, roughness: 0.35 });
+const gripMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.2, roughness: 0.85 });
+const glowCyan = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.2, roughness: 0.1 });
+const glowGold = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 2.0, roughness: 0.1 });
+const crystalMat = new THREE.MeshPhysicalMaterial({ color: 0x1e3a8a, metalness: 0.1, roughness: 0.08, transmission: 0.55, transparent: true, opacity: 0.85 });
+
+// --- Build Realistic 3D Tactical Rifle (Starry Night Mastercraft) ---
+const gunGroup = new THREE.Group();
+scene.add(gunGroup);
+
+function addBox(w, h, d, mat, x, y, z, rx=0, ry=0, rz=0, parent=gunGroup) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
+}
+function addCyl(rt, rb, h, seg, mat, x, y, z, rx=0, ry=0, rz=Math.PI/2, parent=gunGroup) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
+}
+
+// 1. Upper & Lower Receiver (Main Starry Night Body)
+addBox(2.35, 0.52, 0.44, starryMat, -0.1, 0.28, 0);
+addBox(1.85, 0.34, 0.40, starryMat, -0.25, -0.08, 0);
+// Gold beveled accent rails along receiver
+addBox(2.38, 0.05, 0.46, goldMat, -0.1, 0.55, 0);
+addBox(2.20, 0.04, 0.46, goldMat, -0.1, 0.04, 0);
+// Ejection port + glowing bolt carrier
+addBox(0.56, 0.18, 0.04, darkMetal, 0.25, 0.34, 0.22);
+const bolt = addBox(0.46, 0.13, 0.05, goldMat, 0.25, 0.34, 0.21);
+// Glowing Astral Core on side of receiver
+const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 16, 48), goldMat);
+coreRing.position.set(-0.45, 0.26, 0.23);
+gunGroup.add(coreRing);
+const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 24), glowCyan);
+coreOrb.position.set(-0.45, 0.26, 0.22);
+gunGroup.add(coreOrb);
+// Opposite side core
+const coreRing2 = coreRing.clone(); coreRing2.position.z = -0.23; gunGroup.add(coreRing2);
+const coreOrb2 = coreOrb.clone(); coreOrb2.position.z = -0.22; gunGroup.add(coreOrb2);
+
+// 2. Top Picatinny Rail teeth
+for (let i = 0; i < 22; i++) {
+  addBox(0.09, 0.05, 0.24, darkMetal, -1.15 + i * 0.19, 0.59, 0);
+}
+
+// 3. Tactical Handguard with M-LOK glowing starry vents
+addBox(2.15, 0.42, 0.40, starryMat, 2.05, 0.27, 0);
+addBox(2.18, 0.06, 0.42, goldMat, 2.05, 0.49, 0);
+addBox(2.10, 0.06, 0.42, goldMat, 2.05, 0.05, 0);
+for (let i = 0; i < 5; i++) {
+  addBox(0.26, 0.08, 0.42, glowCyan, 1.3 + i * 0.38, 0.28, 0);
+  addBox(0.22, 0.04, 0.43, darkMetal, 1.3 + i * 0.38, 0.16, 0);
+}
+
+// 4. Heavy Barrel + Starry Muzzle Brake
+addCyl(0.085, 0.095, 1.35, 24, darkMetal, 3.65, 0.28, 0);
+addCyl(0.115, 0.105, 0.18, 24, goldMat, 3.25, 0.28, 0);
+// Muzzle brake (futuristic angular compensator)
+addBox(0.52, 0.24, 0.26, darkMetal, 4.35, 0.28, 0);
+addBox(0.46, 0.05, 0.28, goldMat, 4.35, 0.41, 0);
+addBox(0.46, 0.05, 0.28, goldMat, 4.35, 0.15, 0);
+addBox(0.12, 0.14, 0.28, glowGold, 4.32, 0.28, 0);
+addBox(0.12, 0.14, 0.28, glowCyan, 4.48, 0.28, 0);
+const muzzlePos = new THREE.Vector3(4.65, 0.28, 0);
+
+// 5. Tactical Stock (Skeletonized + Gold Trim + Cheek Rest)
+addBox(1.55, 0.18, 0.26, starryMat, -2.02, 0.38, 0);
+addBox(1.40, 0.12, 0.20, darkMetal, -1.98, -0.02, 0, 0, 0, 0.16);
+addBox(0.18, 0.78, 0.30, gripMat, -2.76, 0.14, 0);
+addBox(0.06, 0.76, 0.32, goldMat, -2.65, 0.14, 0);
+addBox(0.75, 0.12, 0.30, goldMat, -2.05, 0.50, 0);
+
+// 6. Ergonomic Pistol Grip & Trigger Guard
+addBox(0.34, 0.92, 0.30, gripMat, -0.92, -0.58, 0, 0, 0, -0.28);
+addBox(0.36, 0.10, 0.32, goldMat, -1.04, -0.98, 0, 0, 0, -0.28);
+// Trigger guard + gold trigger
+addBox(0.55, 0.05, 0.14, darkMetal, -0.35, -0.44, 0);
+addBox(0.05, 0.24, 0.14, darkMetal, -0.10, -0.34, 0);
+addBox(0.06, 0.22, 0.06, goldMat, -0.42, -0.30, 0, 0, 0, 0.25);
+
+// 7. Curved Crystal Magazine with visible Starry Night Bullets inside
+const magGroup = new THREE.Group();
+magGroup.position.set(0.52, -0.56, 0);
+magGroup.rotation.z = 0.22;
+gunGroup.add(magGroup);
+addBox(0.52, 1.15, 0.28, crystalMat, 0, 0, 0, 0, 0, 0, magGroup);
+addBox(0.56, 0.12, 0.32, goldMat, 0, -0.56, 0, 0, 0, 0, magGroup);
+addBox(0.54, 0.08, 0.30, starryMat, 0, 0.45, 0, 0, 0, 0, magGroup);
+for (let i = 0; i < 6; i++) {
+  addCyl(0.045, 0.045, 0.36, 12, goldMat, -0.04, 0.28 - i * 0.13, 0, 0, 0, Math.PI/2, magGroup);
+  addCyl(0.015, 0.045, 0.14, 12, glowCyan, 0.18, 0.28 - i * 0.13, 0, 0, 0, -Math.PI/2, magGroup);
+}
+
+// 8. Holographic Crescent Scope
+const scopeGroup = new THREE.Group();
+scopeGroup.position.set(-0.05, 0.86, 0);
+gunGroup.add(scopeGroup);
+addBox(0.95, 0.08, 0.34, darkMetal, 0, -0.22, 0, 0, 0, 0, scopeGroup);
+addBox(0.88, 0.06, 0.36, goldMat, 0, 0.24, 0, 0, 0, 0, scopeGroup);
+addBox(0.86, 0.42, 0.05, starryMat, 0, 0.01, 0.17, 0, 0, 0, scopeGroup);
+addBox(0.86, 0.42, 0.05, starryMat, 0, 0.01, -0.17, 0, 0, 0, scopeGroup);
+// Glowing crescent reticle inside scope
+const reticle = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.012, 12, 32, Math.PI * 1.45), glowGold);
+reticle.rotation.y = Math.PI / 2;
+reticle.position.set(0.1, 0.02, 0);
+scopeGroup.add(reticle);
+
+// --- Floating 3D Custom Starry Bullet Showcase (Top-Right / Foreground) ---
+const showcaseBullet = new THREE.Group();
+showcaseBullet.position.set(3.2, -1.35, 1.4);
+showcaseBullet.scale.setScalar(1.35);
+scene.add(showcaseBullet);
+// Casing (gold)
+addCyl(0.11, 0.115, 0.72, 24, goldMat, -0.35, 0, 0, 0, 0, Math.PI/2, showcaseBullet);
+addCyl(0.125, 0.125, 0.06, 24, darkMetal, -0.72, 0, 0, 0, 0, Math.PI/2, showcaseBullet);
+// Neck
+addCyl(0.08, 0.11, 0.16, 24, goldMat, 0.08, 0, 0, 0, 0, Math.PI/2, showcaseBullet);
+// Glowing Starry Crystal Tip
+const tipMesh = new THREE.Mesh(new THREE.ConeGeometry(0.082, 0.46, 24), glowCyan);
+tipMesh.rotation.z = -Math.PI / 2;
+tipMesh.position.set(0.39, 0, 0);
+showcaseBullet.add(tipMesh);
+// Spiral gold ring around bullet tip
+const bRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.012, 12, 32), glowGold);
+bRing.rotation.y = Math.PI / 2;
+bRing.position.set(0.22, 0, 0);
+showcaseBullet.add(bRing);
+
+// --- Astral Tracer System & Ejected Casings ---
+const tracers = [];
+const particles = [];
+const casings = [];
+let ammo = 30, autoMode = true, firing = false, lastShot = 0, recoil = 0;
+
+const ammoVal = document.getElementById('ammoVal');
+const modeVal = document.getElementById('modeVal');
+
+function spawnShot() {
+  if (ammo <= 0) return;
+  ammo--;
+  ammoVal.textContent = ammo;
+  recoil = 0.24;
+  muzzleLight.position.copy(muzzlePos).applyMatrix4(gunGroup.matrixWorld);
+  muzzleLight.intensity = 10;
+
+  // Dual-helix Astral Tracer Beam
+  const start = muzzlePos.clone().applyMatrix4(gunGroup.matrixWorld);
+  const dir = new THREE.Vector3(1, 0, 0).applyQuaternion(gunGroup.quaternion).normalize();
+  const tracerGroup = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.015, 1.4, 12), glowGold);
+  core.rotation.z = Math.PI / 2;
+  const aura = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.02, 1.8, 12), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 }));
+  aura.rotation.z = Math.PI / 2;
+  tracerGroup.add(core, aura);
+  tracerGroup.position.copy(start);
+  tracerGroup.quaternion.copy(gunGroup.quaternion);
+  scene.add(tracerGroup);
+  tracers.push({ mesh: tracerGroup, dir, speed: 34, life: 1.0, phase: Math.random() * 6.28 });
+
+  // Stardust muzzle burst particles
+  for (let i = 0; i < 18; i++) {
+    const pMat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfde047 : 0x60a5fa, transparent: true, opacity: 1 });
+    const pm = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), pMat);
+    pm.position.copy(start);
+    const spread = new THREE.Vector3(
+      dir.x * (3 + Math.random() * 6) + (Math.random() - 0.5) * 2.5,
+      dir.y * (3 + Math.random() * 6) + (Math.random() - 0.5) * 2.5,
+      dir.z * (3 + Math.random() * 6) + (Math.random() - 0.5) * 2.5
+    );
+    scene.add(pm);
+    particles.push({ mesh: pm, vel: spread, life: 0.65 + Math.random() * 0.35 });
   }
-  function update(dt,time){for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.age+=dt;b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;if(b.life<=0||b.x<-80||b.x>W+80||b.y<-80||b.y>H+80){bullets.splice(i,1);continue}for(const t of targets){const p=worldTarget(t,time);if(Math.hypot(b.x-p.x,b.y-p.y)<p.s){hits++;ripples.push({x:p.x,y:p.y,age:0,life:1});for(let j=0;j<32;j++)particles.push({x:p.x,y:p.y,vx:rand(-180,180),vy:rand(-220,40),life:rand(.4,.9),age:0,kind:'spark',h:Math.random()});b.life=0;break}}}
-    for(let i=particles.length-1;i>=0;i--){const q=particles[i];q.age+=dt;q.life-=dt;q.vy+=q.kind==='spark'?160:0;q.x+=q.vx*dt;q.y+=q.vy*dt;if(q.life<=0)particles.splice(i,1)}
-    for(let i=ripples.length-1;i>=0;i--){ripples[i].age+=dt;if(ripples[i].age>ripples[i].life)ripples.splice(i,1)} if(lastShot){lastShot.life-=dt;if(lastShot.life<=0)lastShot=null}
+
+  // Eject spinning gold shell casing
+  const cMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.16, 10), goldMat);
+  cMesh.position.set(0.25, 0.36, 0.26).applyMatrix4(gunGroup.matrixWorld);
+  scene.add(cMesh);
+  casings.push({
+    mesh: cMesh,
+    vel: new THREE.Vector3(-0.8 + Math.random() * 0.4, 2.2 + Math.random(), 2.4 + Math.random()),
+    rot: new THREE.Vector3(Math.random() * 14, Math.random() * 14, Math.random() * 14),
+    life: 1.2
+  });
+}
+
+// Controls & UI
+document.getElementById('fireBtn').addEventListener('pointerdown', () => { firing = true; spawnShot(); lastShot = performance.now(); });
+window.addEventListener('pointerup', () => { firing = false; });
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); if (!firing) { firing = true; spawnShot(); lastShot = performance.now(); } }
+  if (e.key === 'r' || e.key === 'R') { ammo = 30; ammoVal.textContent = ammo; }
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') firing = false; });
+document.getElementById('modeBtn').onclick = (e) => {
+  autoMode = !autoMode;
+  e.target.textContent = autoMode ? '连发模式' : '单发模式';
+  e.target.classList.toggle('active', autoMode);
+  modeVal.textContent = autoMode ? 'AUTO' : 'SEMI';
+};
+document.getElementById('reloadBtn').onclick = () => { ammo = 30; ammoVal.textContent = ammo; };
+document.getElementById('resetBtn').onclick = () => { camera.position.set(0.6, 1.1, 7.6); controls.target.set(0.2, 0.1, 0); };
+document.getElementById('themeBtn').onclick = (e) => {
+  themeIdx = (themeIdx + 1) % PALETTES.length;
+  const p = PALETTES[themeIdx];
+  starryUniforms.uColor1.value.copy(p.c1);
+  starryUniforms.uColor2.value.copy(p.c2);
+  starryUniforms.uColor3.value.copy(p.c3);
+  starryUniforms.uGold.value.copy(p.gold);
+  e.target.textContent = '配色：' + p.name;
+};
+
+// Animation Loop
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+  starryUniforms.uTime.value = t;
+
+  if (firing && autoMode && performance.now() - lastShot > 115) {
+    spawnShot();
+    lastShot = performance.now();
   }
-  function drawBullets(){ctx.save();ctx.globalCompositeOperation='lighter';for(const b of bullets){const a=Math.atan2(b.vy,b.vx);ctx.save();ctx.translate(b.x,b.y);ctx.rotate(a);ctx.shadowBlur=20;ctx.shadowColor='#f5d98a';for(let i=0;i<12;i++){ctx.strokeStyle=i%2?'#2a5bd7':'#f5d98a';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(-i*5,0,5+i*.7,0,Math.PI*1.4);ctx.stroke()}ctx.restore()}for(const p of particles){ctx.globalAlpha=clamp(p.life*2,0,1);ctx.fillStyle=p.kind==='spark'?(p.h<.5?'#f5d98a':'#2a5bd7'):(p.h<.5?'#f5d98a':'#2a5bd7');ctx.beginPath();ctx.arc(p.x,p.y,p.kind==='spark'?rand(1,3):rand(1,4),0,TAU);ctx.fill()}ctx.restore()}
-  function drawRipples(){for(const r of ripples){const k=r.age/r.life;ctx.save();ctx.globalCompositeOperation='lighter';for(let i=0;i<3;i++){ctx.globalAlpha=(1-k)*(1-i*.22);ctx.strokeStyle=i===1?'#2a5bd7':'#f5d98a';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(r.x,r.y,(20+k*100+i*14),(10+k*52+i*8),i*.25,0,TAU);ctx.stroke()}ctx.restore()}}
-  function drawScope(){if(!scopeOn){scope.style.display='none';return}scope.style.display='block';sctx.clearRect(0,0,150,150);sctx.save();sctx.beginPath();sctx.arc(75,75,74,0,TAU);sctx.clip();sctx.fillStyle='#07102f';sctx.fillRect(0,0,150,150);sctx.translate(75-aim.x*1.6,75-aim.y*1.6);sctx.scale(1.6,1.6);sctx.drawImage(canvas,0,0,W,H);sctx.restore();sctx.strokeStyle='#f5d98a99';sctx.beginPath();sctx.moveTo(75,0);sctx.lineTo(75,150);sctx.moveTo(0,75);sctx.lineTo(150,75);sctx.stroke()}
-  function frame(now){const time=now/1000,dt=Math.min(.033,(now-(frame.last||now))/1000);frame.last=now;drawBackground(time);targets.forEach(t=>drawTarget(t,time));update(dt,time);drawRipples();drawBullets();drawGun(time);drawScope();document.getElementById('hits').textContent=hits;requestAnimationFrame(frame)}
-  function setAim(e){const r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;aim.x=mouse.x;aim.y=mouse.y}
-  canvas.addEventListener('pointermove',e=>{setAim(e);mouse.inside=true;if(drag){yaw+= (e.clientX-last.x)*.008;pitch=clamp(pitch+(e.clientY-last.y)*.004,-.7,.7);last.x=e.clientX;last.y=e.clientY}});canvas.addEventListener('pointerenter',()=>mouse.inside=true);canvas.addEventListener('pointerleave',()=>mouse.inside=false);canvas.addEventListener('pointerdown',e=>{if(e.button===0){mouse.down=true;drag=true;last.x=e.clientX;last.y=e.clientY;fire()}canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointerup',e=>{mouse.down=false;drag=false});
-  addEventListener('keydown',e=>{if(e.key.toLowerCase()==='b'){rapid=!rapid;document.getElementById('mode').textContent=rapid?'BURST':'SINGLE';document.getElementById('modeBtn').textContent='MODE: '+(rapid?'BURST':'SINGLE')}if(e.key.toLowerCase()==='m'){scopeOn=!scopeOn;document.getElementById('mag').textContent=scopeOn?'ON':'OFF'}});
-  document.getElementById('modeBtn').onclick=()=>{rapid=!rapid;document.getElementById('mode').textContent=rapid?'BURST':'SINGLE';document.getElementById('modeBtn').textContent='MODE: '+(rapid?'BURST':'SINGLE')};document.getElementById('magBtn').onclick=()=>{scopeOn=!scopeOn;document.getElementById('mag').textContent=scopeOn?'ON':'OFF'};
-  setInterval(()=>{if(mouse.down&&rapid)fire()},65); requestAnimationFrame(frame);
-})();
-</script></body></html>
+
+  // Smooth recoil & breathing levitation
+  recoil = THREE.MathUtils.lerp(recoil, 0, dt * 14);
+  gunGroup.position.x = -recoil * 0.9;
+  gunGroup.position.y = Math.sin(t * 1.4) * 0.06;
+  gunGroup.rotation.z = recoil * 0.16;
+  bolt.position.x = 0.25 - recoil * 1.1;
+  muzzleLight.intensity = THREE.MathUtils.lerp(muzzleLight.intensity, 0, dt * 18);
+
+  // Rotate custom bullet showcase
+  showcaseBullet.rotation.y = t * 1.1;
+  showcaseBullet.rotation.z = Math.sin(t * 1.5) * 0.12;
+
+  // Update Astral Tracers with spiral stardust trail
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    const tr = tracers[i];
+    tr.mesh.position.addScaledVector(tr.dir, tr.speed * dt);
+    tr.mesh.rotation.x += dt * 18;
+    tr.life -= dt * 1.6;
+    // Leave stardust trail
+    if (Math.random() < 0.75) {
+      const sp = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), new THREE.MeshBasicMaterial({ color: Math.random() < 0.5 ? 0xfde047 : 0x38bdf8, transparent: true, opacity: 0.9 }));
+      sp.position.copy(tr.mesh.position).add(new THREE.Vector3(0, Math.sin(t * 25 + tr.phase) * 0.08, Math.cos(t * 25 + tr.phase) * 0.08));
+      scene.add(sp);
+      particles.push({ mesh: sp, vel: new THREE.Vector3(0, 0.25, 0), life: 0.45 });
+    }
+    if (tr.life <= 0) { scene.remove(tr.mesh); tracers.splice(i, 1); }
+  }
+
+  // Update Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    pt.mesh.position.addScaledVector(pt.vel, dt);
+    pt.life -= dt * 1.4;
+    pt.mesh.scale.setScalar(Math.max(0.01, pt.life));
+    pt.mesh.material.opacity = Math.max(0, pt.life);
+    if (pt.life <= 0) { scene.remove(pt.mesh); particles.splice(i, 1); }
+  }
+
+  // Update Ejected Shell Casings
+  for (let i = casings.length - 1; i >= 0; i--) {
+    const cs = casings[i];
+    cs.vel.y -= 9.8 * dt;
+    cs.mesh.position.addScaledVector(cs.vel, dt);
+    cs.mesh.rotation.x += cs.rot.x * dt;
+    cs.mesh.rotation.y += cs.rot.y * dt;
+    cs.life -= dt;
+    if (cs.life <= 0) { scene.remove(cs.mesh); casings.splice(i, 1); }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
