@@ -156,6 +156,40 @@ async def handle_new_chat(request: web.Request):
     except Exception as e:
         return web.json_response({"error": str(e)}, status=500)
 
+CLAUDE_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".claude_api_key")
+
+def get_claude_api_key() -> str:
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return os.environ["ANTHROPIC_API_KEY"].strip()
+    if os.path.exists(CLAUDE_KEY_FILE):
+        with open(CLAUDE_KEY_FILE, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    return ""
+
+async def call_anthropic_api(model: str, text: str) -> str:
+    api_key = get_claude_api_key()
+    if not api_key:
+        raise RuntimeError("未配置 ANTHROPIC_API_KEY 或 .claude_api_key")
+    url = "https://api.anthropic.com/v1/messages"
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    payload = {
+        "model": model,
+        "max_tokens": 4096,
+        "messages": [{"role": "user", "content": text}],
+    }
+    async with ClientSession(trust_env=True) as session:
+        async with session.post(url, headers=headers, json=payload, timeout=120) as resp:
+            raw = await resp.text()
+            if resp.status >= 400:
+                raise RuntimeError(f"Anthropic HTTP {resp.status}: {raw[:300]}")
+            data = json.loads(raw)
+            blocks = data.get("content") or []
+            return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+
 async def run_local_cli(cmd: list[str]) -> str:
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -191,13 +225,13 @@ async def handle_chat(request: web.Request):
     await resp.prepare(request)
 
     if agy_model.startswith("claude-"):
-        await resp.write((json.dumps({"status": f"本机 Claude CLI ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        await resp.write((json.dumps({"status": f"Claude API ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
         try:
-            reply = await run_local_cli(["cmd", "/c", "claude", "-p", "--model", agy_model, text])
+            reply = await call_anthropic_api(agy_model, text)
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
-            await resp.write((json.dumps({"done": True, "status": f"由本机 Claude CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
+            await resp.write((json.dumps({"done": True, "status": f"由 Claude API ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
-            await resp.write((json.dumps({"error": f"Claude CLI 调用失败: {e}"}, ensure_ascii=False) + "\n").encode("utf-8"))
+            await resp.write((json.dumps({"error": f"Claude API 调用失败: {e}"}, ensure_ascii=False) + "\n").encode("utf-8"))
         await resp.write_eof()
         return resp
 
@@ -304,7 +338,7 @@ async def handle_proxy(request: web.Request):
                     ("本地推理 · 图片理解 · 联网 · 电脑工具", "Antigravity 极简对话"),
                     ('accept="image/png,image/jpeg,image/webp"', 'accept="image/*,*/*"'),
                     ('title="添加图片">＋</button>', 'title="添加文件或相册图片"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>'),
-                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="gpt-6.2-sol">Codex · GPT-6.2 Sol</option><option value="gpt-6.2-astra">Codex · GPT-6.2 Astra</option><option value="gpt-6.1-terra">Codex · GPT-6.1 Terra</option><option value="gpt-6.1-sol">Codex · GPT-6.1 Sol</option><option value="gpt-6-astra">Codex · GPT-6 Astra</option></select><button class="chip active" id="thinkingButton"'),
+                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (最便宜)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="gpt-6.2-sol">Codex · GPT-6.2 Sol</option><option value="gpt-6.2-astra">Codex · GPT-6.2 Astra</option><option value="gpt-6.1-terra">Codex · GPT-6.1 Terra</option><option value="gpt-6.1-sol">Codex · GPT-6.1 Sol</option><option value="gpt-6-astra">Codex · GPT-6 Astra</option></select><button class="chip active" id="thinkingButton"'),
                     ('<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'),
                     ('<button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>', '<button class="icon-btn" id="fullscreenButton" title="全屏 / 退出全屏">⛶</button><button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>'),
                     ('<script src="/remote-control.js"></script>', ''),

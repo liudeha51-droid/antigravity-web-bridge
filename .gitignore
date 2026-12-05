@@ -1,4 +1,5 @@
 .stream_token
+.claude_api_key
 tunnel-config.yml
 __pycache__/
 *.pyc
