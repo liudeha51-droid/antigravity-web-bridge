@@ -338,7 +338,36 @@ async def handle_proxy(request: web.Request):
                     ("本地推理 · 图片理解 · 联网 · 电脑工具", "Antigravity 极简对话"),
                     ('accept="image/png,image/jpeg,image/webp"', 'accept="image/*,*/*"'),
                     ('title="添加图片">＋</button>', 'title="添加文件或相册图片"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>'),
-                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (最便宜)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="gpt-6.2-sol">Codex · GPT-6.2 Sol</option><option value="gpt-6.2-astra">Codex · GPT-6.2 Astra</option><option value="gpt-6.1-terra">Codex · GPT-6.1 Terra</option><option value="gpt-6.1-sol">Codex · GPT-6.1 Sol</option><option value="gpt-6-astra">Codex · GPT-6 Astra</option></select><button class="chip active" id="thinkingButton"'),
+                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与性价比选择">'
+                     '<optgroup label="Google Gemini (本机同步)">'
+                     '<option value="neon-low">Gemini 4 Neon · Low [极速免费]</option>'
+                     '<option value="neon-med">Gemini 4 Neon · Medium [均衡免费]</option>'
+                     '<option value="neon-high">Gemini 4 Neon · High [强推免费]</option>'
+                     '<option value="pro-high">Gemini 4 Pro · High [旗舰免费]</option>'
+                     '</optgroup>'
+                     '<optgroup label="Anthropic Claude (API直连)">'
+                     '<option value="claude-haiku-5-5">Claude Haiku 5.5 [★★★★★ 性价比之王 $0.1]</option>'
+                     '<option value="claude-sonnet-5-5">Claude Sonnet 5.5 [★★★★★ 日常主力 $2]</option>'
+                     '<option value="claude-opus-5-5">Claude Opus 5.5 [★★★★☆ 复杂推理 $4]</option>'
+                     '<option value="claude-fable-5-2">Claude Fable 5.2 [★★★★☆ 最新旗舰 $8]</option>'
+                     '<option value="claude-fable-5-1">Claude Fable 5.1 [★★★☆☆ 次新旗舰]</option>'
+                     '<option value="claude-sonnet-5">Claude Sonnet 5 [★★★★☆ 5.0主力]</option>'
+                     '<option value="claude-opus-5">Claude Opus 5 [★★★☆☆ 5.0旗舰]</option>'
+                     '<option value="claude-fable-5">Claude Fable 5 [★★★☆☆ 5.0长程]</option>'
+                     '<option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 [★★★★☆ 轻量省钱]</option>'
+                     '<option value="claude-sonnet-4-6">Claude Sonnet 4.6 [★★★☆☆ 4.6均衡]</option>'
+                     '<option value="claude-opus-4-8">Claude Opus 4.8 [★★★☆☆ 4.8强推]</option>'
+                     '<option value="claude-opus-4-7">Claude Opus 4.7 [★★☆☆☆ 4.7旧旗舰]</option>'
+                     '<option value="claude-opus-4-6">Claude Opus 4.6 [★★☆☆☆ 4.6旧旗舰]</option>'
+                     '</optgroup>'
+                     '<optgroup label="OpenAI Codex (本机CLI)">'
+                     '<option value="gpt-6.1-sol">Codex · GPT-6.1 Sol [★★★★★ 编码性价比]</option>'
+                     '<option value="gpt-6.2-sol">Codex · GPT-6.2 Sol [★★★★★ 最新均衡]</option>'
+                     '<option value="gpt-6.2-astra">Codex · GPT-6.2 Astra [★★★★☆ 最强旗舰]</option>'
+                     '<option value="gpt-6.1-terra">Codex · GPT-6.1 Terra [★★★★☆ 稳健编码]</option>'
+                     '<option value="gpt-6-astra">Codex · GPT-6 Astra [★★★☆☆ 6.0旗舰]</option>'
+                     '</optgroup>'
+                     '</select><button class="chip active" id="thinkingButton"'),
                     ('<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'),
                     ('<button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>', '<button class="icon-btn" id="fullscreenButton" title="全屏 / 退出全屏">⛶</button><button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>'),
                     ('<script src="/remote-control.js"></script>', ''),
