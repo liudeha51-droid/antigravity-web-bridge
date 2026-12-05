@@ -156,27 +156,28 @@ async def handle_new_chat(request: web.Request):
     except Exception as e:
         return web.json_response({"error": str(e)}, status=500)
 
+async def run_local_cli(cmd: list[str]) -> str:
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+    out = stdout.decode("utf-8", errors="replace").strip()
+    if out:
+        return out
+    err = stderr.decode("utf-8", errors="replace").strip()
+    raise RuntimeError(err or f"CLI exited with code {proc.returncode}")
+
 async def handle_chat(request: web.Request):
     if not is_authed(request):
         return web.Response(status=401, text="Unauthorized")
     body = await request.json()
     cid = body.get("chat_id") or DEFAULT_CASCADE_ID
     text = (body.get("text") or "").strip()
+    agy_model = (body.get("agy_model") or "neon-low").strip()
     if not text:
         return web.json_response({"error": "请输入消息"}, status=400)
-
-    # Get baseline steps & userConfig
-    before = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
-    before_steps = before.get("steps") or []
-    _, last_cfg, _ = extract_agy_messages(before_steps)
-    if not last_cfg:
-        # Fallback to current conversation's userConfig for brand new chats
-        ref = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": DEFAULT_CASCADE_ID})
-        _, last_cfg, _ = extract_agy_messages(ref.get("steps") or [])
-
-    payload = {"cascadeId": cid, "items": [{"text": text}]}
-    if last_cfg:
-        payload["cascadeConfig"] = last_cfg
 
     resp = web.StreamResponse(
         status=200,
@@ -187,6 +188,41 @@ async def handle_chat(request: web.Request):
         },
     )
     await resp.prepare(request)
+
+    if agy_model.startswith("claude-"):
+        await resp.write((json.dumps({"status": f"本机 Claude CLI ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        try:
+            reply = await run_local_cli(["cmd", "/c", "claude", "-p", text])
+            await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
+            await resp.write((json.dumps({"done": True, "status": f"由本机 Claude CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        except Exception as e:
+            await resp.write((json.dumps({"error": f"Claude CLI 调用失败: {e}"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        await resp.write_eof()
+        return resp
+
+    if agy_model.startswith("gpt-"):
+        await resp.write((json.dumps({"status": f"本机 Codex CLI ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        try:
+            reply = await run_local_cli(["cmd", "/c", "codex", "exec", text])
+            await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
+            await resp.write((json.dumps({"done": True, "status": f"由本机 Codex CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        except Exception as e:
+            await resp.write((json.dumps({"error": f"Codex CLI 调用失败: {e}"}, ensure_ascii=False) + "\n").encode("utf-8"))
+        await resp.write_eof()
+        return resp
+
+    # Get baseline steps & userConfig for Antigravity
+    before = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
+    before_steps = before.get("steps") or []
+    _, last_cfg, _ = extract_agy_messages(before_steps)
+    if not last_cfg:
+        ref = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": DEFAULT_CASCADE_ID})
+        _, last_cfg, _ = extract_agy_messages(ref.get("steps") or [])
+
+    payload = {"cascadeId": cid, "items": [{"text": text}]}
+    if last_cfg:
+        payload["cascadeConfig"] = last_cfg
+
     await resp.write((json.dumps({"status": "Antigravity 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
 
     try:
@@ -267,7 +303,7 @@ async def handle_proxy(request: web.Request):
                     ("本地推理 · 图片理解 · 联网 · 电脑工具", "Antigravity 极简对话"),
                     ('accept="image/png,image/jpeg,image/webp"', 'accept="image/*,*/*"'),
                     ('title="添加图片">＋</button>', 'title="添加文件或相册图片"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>'),
-                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-sonnet">Claude Sonnet 4.6</option><option value="claude-opus">Claude Opus 4.6</option><option value="codex">Codex (OpenAI)</option></select><button class="chip active" id="thinkingButton"'),
+                    ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与思考强度"><option value="neon-low">Gemini 4 Neon · Low</option><option value="neon-med">Gemini 4 Neon · Medium</option><option value="neon-high">Gemini 4 Neon · High</option><option value="pro-high">Gemini 4 Pro · High</option><option value="claude-fable-5-2">Claude Fable 5.2</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="gpt-6-2-astra">Codex · GPT-6.2 Astra</option><option value="gpt-6-1-sol">Codex · GPT-6.1 Sol</option></select><button class="chip active" id="thinkingButton"'),
                     ('<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'),
                     ('<button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>', '<button class="icon-btn" id="fullscreenButton" title="全屏 / 退出全屏">⛶</button><button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>'),
                     ('<script src="/remote-control.js"></script>', ''),
@@ -335,6 +371,24 @@ if(window.visualViewport){
   }
   syncViewport();
 }
+  const origFetch=window.fetch;
+  window.fetch=function(url,opts){
+    if(typeof url==='string'&&url==='/api/chat'&&opts&&typeof opts.body==='string'){
+      try{
+        const b=JSON.parse(opts.body);
+        const sel=document.getElementById('agyModelSel');
+        if(sel) b.agy_model=sel.value;
+        opts=Object.assign({},opts,{body:JSON.stringify(b)});
+      }catch(_){}
+    }
+    return origFetch.call(this,url,opts);
+  };
+  const mSel=document.getElementById('agyModelSel');
+  if(mSel){
+    const saved=localStorage.getItem('agy_selected_model');
+    if(saved) mSel.value=saved;
+    mSel.addEventListener('change',()=>localStorage.setItem('agy_selected_model',mSel.value));
+  }
 })();</script></body>"""),
                     ("</head>", "<style>:root{--vvh:100dvh;}.nav-item,.side-status,#archiveChats,#roleLibraryButton,#gameAssistantButton,#settingsButton,#archiveChat,#thinkingButton,#webButton,#computerButton,#permissionButton,#generationMode,#localModelsButton,#answerModeButton,#replyShortcuts{display:none!important;}.composer-tools{display:flex!important;align-items:center!important;justify-content:space-between!important;}.capability-controls{display:flex!important;align-items:center!important;gap:8px!important;}#attachButton{display:inline-flex!important;align-items:center!important;justify-content:center!important;padding:0!important;line-height:1!important;}.agy-select{border:1px solid rgba(100,116,139,.25);background:transparent;color:inherit;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;outline:none;}html,body,.shell,.workspace{height:var(--vvh,100dvh)!important;max-height:var(--vvh,100dvh)!important;overflow:hidden!important;}body.immersive .composer-foot{display:none!important;}body.fs-kb-lift .composer-wrap{padding-bottom:42dvh!important;transition:padding-bottom .15s ease;}@media(max-width:820px){.composer-wrap{padding-bottom:calc(6px + env(safe-area-inset-bottom))!important;}.composer-foot{display:none!important;}.composer{padding:8px 10px!important;}#prompt{font-size:16px!important;min-height:40px!important;}#attachButton,#sendButton,#stopButton{width:38px!important;height:38px!important;}.agy-select{font-size:12px!important;padding:4px 8px!important;max-width:165px!important;}.header-actions .icon-btn{min-width:36px!important;min-height:36px!important;}}</style></head>"),
                 ]
