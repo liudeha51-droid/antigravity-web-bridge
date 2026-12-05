@@ -136,13 +136,39 @@ async def handle_chats(request: web.Request):
     chats.sort(key=lambda x: (x["id"] != DEFAULT_CASCADE_ID, -x["updated"]))
     return web.json_response({"chats": chats[:60]})
 
+EXTRA_HIST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".local_history.json")
+
+def load_extra_history() -> dict:
+    if os.path.exists(EXTRA_HIST_FILE):
+        try:
+            with open(EXTRA_HIST_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def append_extra_turn(cid: str, user_text: str, assistant_text: str):
+    hist = load_extra_history()
+    arr = hist.setdefault(cid, [])
+    now = time.time()
+    base_id = 100000 + len(arr)
+    arr.append({"id": base_id + 1, "role": "user", "text": user_text, "body": {"text": user_text}, "created": now})
+    arr.append({"id": base_id + 2, "role": "assistant", "text": assistant_text, "body": {"text": assistant_text}, "created": now + 0.01})
+    with open(EXTRA_HIST_FILE, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False)
+
 async def handle_messages(request: web.Request):
     if not is_authed(request):
         return web.Response(status=401, text="Unauthorized")
     cid = request.match_info["chat_id"]
-    data = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
-    msgs, _, _ = extract_agy_messages(data.get("steps") or [])
-    return web.json_response({"messages": msgs, "role_card": None, "game_context": None})
+    try:
+        data = await ls_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
+        msgs, _, _ = extract_agy_messages(data.get("steps") or [])
+    except Exception:
+        msgs = []
+    extra = load_extra_history().get(cid) or []
+    all_msgs = sorted(msgs + extra, key=lambda m: m.get("created", 0))
+    return web.json_response({"messages": all_msgs, "role_card": None, "game_context": None})
 
 async def handle_new_chat(request: web.Request):
     if not is_authed(request):
@@ -263,6 +289,7 @@ async def handle_chat(request: web.Request):
         await resp.write((json.dumps({"status": f"Claude API ({agy_model}) 正在思考…"}, ensure_ascii=False) + "\n").encode("utf-8"))
         try:
             reply = await call_anthropic_api(agy_model, text)
+            append_extra_turn(cid, text, reply)
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
             await resp.write((json.dumps({"done": True, "status": f"由 Claude API ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:
@@ -295,6 +322,7 @@ async def handle_chat(request: web.Request):
             finally:
                 if os.path.exists(out_path):
                     os.remove(out_path)
+            append_extra_turn(cid, text, reply)
             await resp.write((json.dumps({"text": reply}, ensure_ascii=False) + "\n").encode("utf-8"))
             await resp.write((json.dumps({"done": True, "status": f"由本机 Codex CLI ({agy_model}) 驱动"}, ensure_ascii=False) + "\n").encode("utf-8"))
         except Exception as e:

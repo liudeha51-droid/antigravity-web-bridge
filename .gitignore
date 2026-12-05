@@ -1,6 +1,7 @@
 .stream_token
 .claude_api_key
 .claude_proxy
+.local_history.json
 tunnel-config.yml
 __pycache__/
 *.pyc
