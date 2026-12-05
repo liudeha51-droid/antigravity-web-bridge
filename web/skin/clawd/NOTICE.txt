@@ -1,0 +1,6 @@
+Clawd animations downloaded unchanged from official Claude asset URLs. Artwork: Anthropic. This personal app is not an Anthropic product.
+https://claude.ai/images/clawd/core/Clawd-Still.png
+https://claude.ai/images/clawd/core/Clawd-Waving.gif
+https://claude.ai/images/clawd/core/Clawd-CrabWalking.gif
+https://claude.ai/images/clawd/core/Clawd-JumpingHappy.gif
+https://claude.ai/images/clawd/core/Clawd-Lurking.gif

@@ -350,6 +350,146 @@ async def handle_chat(request: web.Request):
     await resp.write_eof()
     return resp
 
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+def transform_index_html(html_text: str) -> str:
+    replacements = [
+        ("<title>千问 · 深海工坊</title>", "<title>Antigravity · 深海工坊</title>"),
+        ("千问 <span>UNLEASHED</span><small>深海女仆工坊</small>", "Antigravity <span>AGENT</span><small>智能体深海工坊</small>"),
+        ("本地 Q4 助手", "Antigravity 助手"),
+        ("Qwen3.8-27B · Q4_K_M", "Antigravity · Local Agent"),
+        ("发送消息，让千问帮你思考、看图或操作电脑…", "给 Antigravity 发送消息…"),
+        ("所有推理在本机完成", "由本机 Antigravity 实时驱动"),
+        ("QWEN · 回答方式", "ANTIGRAVITY · 回答方式"),
+        ("深海工坊应如何执行操作？", "Antigravity 应如何执行操作？"),
+        ("本地推理 · 图片理解 · 联网 · 电脑工具", "Antigravity 极简对话"),
+        ('accept="image/png,image/jpeg,image/webp"', 'accept="image/*,*/*"'),
+        ('title="添加图片">＋</button>', 'title="添加文件或相册图片"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>'),
+        ('<button class="chip active" id="thinkingButton"', '<select id="agyModelSel" class="agy-select" title="模型与性价比选择">'
+         '<optgroup label="Google Gemini (本机同步)">'
+         '<option value="neon-low">Gemini 4 Neon · Low [极速免费]</option>'
+         '<option value="neon-med">Gemini 4 Neon · Medium [均衡免费]</option>'
+         '<option value="neon-high">Gemini 4 Neon · High [强推免费]</option>'
+         '<option value="pro-high">Gemini 4 Pro · High [旗舰免费]</option>'
+         '</optgroup>'
+         '<optgroup label="Anthropic Claude (API直连)">'
+         '<option value="claude-haiku-5-5">Claude Haiku 5.5 [★★★★★ 性价比之王 $0.1]</option>'
+         '<option value="claude-sonnet-5-5">Claude Sonnet 5.5 [★★★★★ 日常主力 $2]</option>'
+         '<option value="claude-opus-5-5">Claude Opus 5.5 [★★★★☆ 复杂推理 $4]</option>'
+         '<option value="claude-fable-5-2">Claude Fable 5.2 [★★★★☆ 最新旗舰 $8]</option>'
+         '<option value="claude-fable-5-1">Claude Fable 5.1 [★★★☆☆ 次新旗舰]</option>'
+         '<option value="claude-sonnet-5">Claude Sonnet 5 [★★★★☆ 5.0主力]</option>'
+         '<option value="claude-opus-5">Claude Opus 5 [★★★☆☆ 5.0旗舰]</option>'
+         '<option value="claude-fable-5">Claude Fable 5 [★★★☆☆ 5.0长程]</option>'
+         '<option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 [★★★★☆ 轻量省钱]</option>'
+         '<option value="claude-sonnet-4-6">Claude Sonnet 4.6 [★★★☆☆ 4.6均衡]</option>'
+         '<option value="claude-opus-4-8">Claude Opus 4.8 [★★★☆☆ 4.8强推]</option>'
+         '<option value="claude-opus-4-7">Claude Opus 4.7 [★★☆☆☆ 4.7旧旗舰]</option>'
+         '<option value="claude-opus-4-6">Claude Opus 4.6 [★★☆☆☆ 4.6旧旗舰]</option>'
+         '</optgroup>'
+         '<optgroup label="OpenAI Codex (本机CLI)">'
+         '<option value="gpt-6.1-sol">Codex · GPT-6.1 Sol [★★★★★ 编码性价比]</option>'
+         '<option value="gpt-6.2-sol">Codex · GPT-6.2 Sol [★★★★★ 最新均衡]</option>'
+         '<option value="gpt-6.2-astra">Codex · GPT-6.2 Astra [★★★★☆ 最强旗舰]</option>'
+         '<option value="gpt-6.1-terra">Codex · GPT-6.1 Terra [★★★★☆ 稳健编码]</option>'
+         '<option value="gpt-6-astra">Codex · GPT-6 Astra [★★★☆☆ 6.0旗舰]</option>'
+         '</optgroup>'
+         '</select><button class="chip active" id="thinkingButton"'),
+        ('<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'),
+        ('<button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>', '<button class="icon-btn" id="fullscreenButton" title="全屏 / 退出全屏">⛶</button><button class="icon-btn" id="themeButton" title="切换明暗皮肤">☾</button>'),
+        ('<script src="/remote-control.js"></script>', ''),
+        ('<script src="/game-assistant.js"></script>', '<script>window.applyGameChat=function(){};window.updateGameAssistantStatus=function(){};window.gameAssistantEnabled=false;window.gameMode="";window.gameSelectedSet="";</script>'),
+    ]
+    for old, new in replacements:
+        html_text = html_text.replace(old, new)
+    return html_text
+
+def inject_mobile_ux(html_text: str) -> str:
+    script = """<script>(function(){
+const fsBtn=document.getElementById('fullscreenButton');
+if(fsBtn){
+  fsBtn.onclick=function(){
+    const el=document.documentElement;
+    if(!document.fullscreenElement&&!document.webkitFullscreenElement){
+      if(el.requestFullscreen) el.requestFullscreen().catch(()=>document.body.classList.toggle('immersive'));
+      else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      else document.body.classList.toggle('immersive');
+    }else{
+      if(document.exitFullscreen) document.exitFullscreen();
+      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+      document.body.classList.remove('immersive');
+    }
+  };
+  document.addEventListener('fullscreenchange',()=>{
+    fsBtn.textContent=document.fullscreenElement?'✕':'⛶';
+    if(!document.fullscreenElement) document.body.classList.remove('fs-kb-lift');
+  });
+}
+const isMobile=()=>window.innerWidth<=820;
+const closeSide=()=>{const sb=document.getElementById('sidebar');if(sb){sb.classList.remove('open');sb.classList.remove('show');}};
+const p=document.getElementById('prompt');
+const dropKb=()=>{document.body.classList.remove('fs-kb-lift');if(p&&document.activeElement===p) p.blur();};
+document.addEventListener('click',(e)=>{
+  if(!isMobile()) return;
+  if(e.target.closest('#chatList .chat-item')||e.target.closest('#newChat')){dropKb();setTimeout(closeSide,80);}
+  else if(e.target.closest('#sendButton')){setTimeout(dropKb,50);}
+  else if((e.target.closest('#messages')||e.target.closest('header'))&&!e.target.closest('#menuButton')){dropKb();closeSide();}
+  else if(e.target.closest('.workspace')&&!e.target.closest('#menuButton')&&!e.target.closest('.composer-wrap')){dropKb();closeSide();}
+});
+if(p){
+  p.addEventListener('keydown',(e)=>{
+    if(isMobile()&&e.key==='Enter'&&!e.shiftKey){e.stopImmediatePropagation();}
+  },true);
+}
+if(window.visualViewport){
+  let lastH=window.visualViewport.height;
+  const syncViewport=()=>{
+    if(!isMobile()) return;
+    const vh=window.visualViewport.height;
+    const h=Math.round(vh)+'px';
+    document.documentElement.style.setProperty('--vvh',h);
+    window.scrollTo(0,0);
+    const inFs=!!(document.fullscreenElement||document.webkitFullscreenElement);
+    if(vh > lastH + 80){
+      dropKb();
+    }else{
+      const kbNotResized=inFs && (document.activeElement===p) && (vh >= window.screen.height * 0.82);
+      document.body.classList.toggle('fs-kb-lift', kbNotResized);
+    }
+    lastH=vh;
+    const msgs=document.getElementById('messages');
+    if(msgs&&document.activeElement===p) setTimeout(()=>{msgs.scrollTop=msgs.scrollHeight;},60);
+  };
+  window.visualViewport.addEventListener('resize',syncViewport);
+  window.visualViewport.addEventListener('scroll',syncViewport);
+  if(p){
+    p.addEventListener('focus',()=>setTimeout(syncViewport,150));
+    p.addEventListener('blur',()=>{document.body.classList.remove('fs-kb-lift');setTimeout(syncViewport,120);});
+  }
+  syncViewport();
+}
+const origFetch=window.fetch;
+window.fetch=function(url,opts){
+  if(typeof url==='string'&&url==='/api/chat'&&opts&&typeof opts.body==='string'){
+    try{
+      const b=JSON.parse(opts.body);
+      const sel=document.getElementById('agyModelSel');
+      if(sel) b.agy_model=sel.value;
+      opts=Object.assign({},opts,{body:JSON.stringify(b)});
+    }catch(_){}
+  }
+  return origFetch.call(this,url,opts);
+};
+const mSel=document.getElementById('agyModelSel');
+if(mSel){
+  const saved=localStorage.getItem('agy_selected_model');
+  if(saved) mSel.value=saved;
+  mSel.addEventListener('change',()=>localStorage.setItem('agy_selected_model',mSel.value));
+}
+})();</script></body>"""
+    css = "<style>:root{--vvh:100dvh;}.nav-item,.side-status,#archiveChats,#roleLibraryButton,#gameAssistantButton,#settingsButton,#archiveChat,#thinkingButton,#webButton,#computerButton,#permissionButton,#generationMode,#localModelsButton,#answerModeButton,#replyShortcuts{display:none!important;}.composer-tools{display:flex!important;align-items:center!important;justify-content:space-between!important;}.capability-controls{display:flex!important;align-items:center!important;gap:8px!important;}#attachButton{display:inline-flex!important;align-items:center!important;justify-content:center!important;padding:0!important;line-height:1!important;}.agy-select{border:1px solid rgba(100,116,139,.25);background:transparent;color:inherit;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;outline:none;}html,body,.shell,.workspace{height:var(--vvh,100dvh)!important;max-height:var(--vvh,100dvh)!important;overflow:hidden!important;}body.immersive .composer-foot{display:none!important;}body.fs-kb-lift .composer-wrap{padding-bottom:42dvh!important;transition:padding-bottom .15s ease;}@media(max-width:820px){.composer-wrap{padding-bottom:calc(6px + env(safe-area-inset-bottom))!important;}.composer-foot{display:none!important;}.composer{padding:8px 10px!important;}#prompt{font-size:16px!important;min-height:40px!important;}#attachButton,#sendButton,#stopButton{width:38px!important;height:38px!important;}.agy-select{font-size:12px!important;padding:4px 8px!important;max-width:165px!important;}.header-actions .icon-btn{min-width:36px!important;min-height:36px!important;}}</style></head>"
+    return html_text.replace("</body>", script).replace("</head>", css)
+
 async def handle_proxy(request: web.Request):
     if not is_authed(request):
         return web.Response(text=LOGIN_HTML, content_type="text/html")
@@ -358,6 +498,18 @@ async def handle_proxy(request: web.Request):
         resp = web.HTTPFound("/")
         resp.set_cookie("agy_auth", COOKIE_SIG, httponly=True, samesite="Lax", max_age=86400 * 30)
         return resp
+
+    # Serve bundled DeepSea Workshop skin & static assets directly from ./web/
+    rel = "index.html" if request.path in ("/", "/index.html") else request.path.lstrip("/")
+    local_file = os.path.abspath(os.path.join(WEB_DIR, rel))
+    if local_file.startswith(os.path.abspath(WEB_DIR)) and os.path.isfile(local_file):
+        if rel == "index.html":
+            with open(local_file, "r", encoding="utf-8", errors="replace") as f:
+                html_text = f.read()
+            html_text = transform_index_html(html_text)
+            # Reuse injected mobile/fullscreen script & CSS below
+            return web.Response(status=200, text=inject_mobile_ux(html_text), content_type="text/html", charset="utf-8")
+        return web.FileResponse(local_file)
 
     target_url = f"{UPSTREAM}{request.path_qs}"
     req_headers = {
